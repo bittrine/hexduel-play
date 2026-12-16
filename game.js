@@ -135,7 +135,11 @@ const spellCard = i => CARDS.spells[i];
 const cardOf = ref => ref.kind === 1 ? unitCard(ref.index) : spellCard(ref.index);
 const nameOf = c => c.ru || c.en || c.id;
 const unitName = u => u.elemental ? 'Элементаль маны' : nameOf(unitCard(u.card.index));
-const art = c => { const [f, s] = c.id.split('.'); return f === 'fire' || f === 'death' ? `art/${f}/${s}.webp` : null; };
+const ELEMENTAL_ART = 'art/neutral/mana_elemental.webp';
+const art = c => {
+  if (c.id === 'neutral.summon_elemental') return ELEMENTAL_ART;
+  const [f, s] = c.id.split('.'); return f === 'fire' || f === 'death' ? `art/${f}/${s}.webp` : null;
+};
 const leaderArt = p => `art/${p === 0 ? 'fire/pyromancer' : 'death/lich'}.webp`;
 function pips(cost, cls = '') {
   return Object.entries(cost || {}).filter(([, v]) => v).map(([k, v]) =>
@@ -150,7 +154,7 @@ function cardEl(ref, { small = false, off = false } = {}) {
   const c = cardOf(ref);
   const el = document.createElement('div');
   el.className = 'card' + (off ? ' off' : '');
-  const a = ref.kind === 1 ? art(c) : null;
+  const a = art(c);
   let sub;
   if (ref.kind === 1) {
     const p = c.profiles[ref.copy]?.[0] ?? c.profiles[0][0];
@@ -621,7 +625,7 @@ function drawToken(x, y, r, it, hl) {
     const pl = S.players[owner]; label = `♛${pl.leader_hp}`;
   } else {
     const u = S.units[it.unit]; owner = u.owner;
-    src = u.elemental ? null : art(unitCard(u.card.index));
+    src = u.elemental ? ELEMENTAL_ART : art(unitCard(u.card.index));
     label = `${u.atk}/${u.hp}`;
     dim = u.tapped || (u.sick && !u.elemental);
     if (u.fire) badge += '🔥' + u.fire;
