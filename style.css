@@ -48,7 +48,10 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 .mini .mana { display: inline-flex; vertical-align: middle; }
 .mini div:hover { background: #2c2835; }
 #boardwrap { position: absolute; inset: 0; }
-#board { width: 100%; height: 100%; display: block; }
+#board { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#board.panning { cursor: grabbing; }
+#zoombar { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 4px; }
+#zoombar button { width: 34px; height: 30px; padding: 0; font-size: 18px; line-height: 1; }
 #toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #4a1d1d;
   border: 1px solid #c55; padding: 6px 12px; border-radius: 6px; }
 #bottom { height: 190px; display: grid; grid-template-columns: 1fr 420px; border-top: 1px solid var(--line); min-height: 0; }

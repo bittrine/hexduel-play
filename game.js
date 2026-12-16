@@ -31,11 +31,28 @@ const TILE_COLOR = {
 };
 const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
 const TILE_HAVE = new Set(['b', 'w', 'r', 'g', 'bw', 'br', 'bg', 'wr', 'rg']);
-function tileImg(mask) {
+// Tile art is 554x640; a single bilinear drawImage minifying it 4-8x aliases the ink lines into mush.
+// Keep a halving pyramid per tile and draw from the smallest level at least as big as the target.
+const tilePyr = new Map();
+function tileImg(mask, px) {
   const k = TILE_KEYS[mask];
   if (!TILE_HAVE.has(k)) return null;
   const im = img(`tiles/${k}.webp`);
-  return im.complete && im.naturalWidth ? im : null;
+  if (!im.complete || !im.naturalWidth) return null;
+  if (!tilePyr.has(k)) {
+    const lv = [im];
+    for (let w = im.naturalWidth, h = im.naturalHeight; h > 48;) {
+      w = Math.round(w / 2); h = Math.round(h / 2);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(lv[lv.length - 1], 0, 0, w, h);
+      lv.push(c);
+    }
+    tilePyr.set(k, lv);
+  }
+  const lv = tilePyr.get(k);
+  let best = lv[0];
+  for (const l of lv) if ((l.height ?? l.naturalHeight) >= px) best = l;
+  return best;
 }
 const ERR = ['ок', 'игра окончена', 'не та фаза', 'нет AP', 'неверный выбор', 'сюда нельзя', 'не хватает маны',
              'лимит населения', 'юнит не готов', 'вне радиуса', 'Лидер мёртв', 'ещё не реализовано',
@@ -118,11 +135,7 @@ const spellCard = i => CARDS.spells[i];
 const cardOf = ref => ref.kind === 1 ? unitCard(ref.index) : spellCard(ref.index);
 const nameOf = c => c.ru || c.en || c.id;
 const unitName = u => u.elemental ? 'Элементаль маны' : nameOf(unitCard(u.card.index));
-const ELEMENTAL_ART = 'art/neutral/mana_elemental.webp';
-const art = c => {
-  if (c.id === 'neutral.summon_elemental') return ELEMENTAL_ART;
-  const [f, s] = c.id.split('.'); return f === 'fire' || f === 'death' ? `art/${f}/${s}.webp` : null;
-};
+const art = c => { const [f, s] = c.id.split('.'); return f === 'fire' || f === 'death' ? `art/${f}/${s}.webp` : null; };
 const leaderArt = p => `art/${p === 0 ? 'fire/pyromancer' : 'death/lich'}.webp`;
 function pips(cost, cls = '') {
   return Object.entries(cost || {}).filter(([, v]) => v).map(([k, v]) =>
@@ -137,7 +150,7 @@ function cardEl(ref, { small = false, off = false } = {}) {
   const c = cardOf(ref);
   const el = document.createElement('div');
   el.className = 'card' + (off ? ' off' : '');
-  const a = art(c);
+  const a = ref.kind === 1 ? art(c) : null;
   let sub;
   if (ref.kind === 1) {
     const p = c.profiles[ref.copy]?.[0] ?? c.profiles[0][0];
@@ -189,7 +202,7 @@ function detailUnit(i) {
 // ---- board geometry ----
 const canvas = $('board');
 const ctx = canvas.getContext('2d');
-let view = { size: 40, ox: 0, oy: 0 };
+let view = { size: 40, ox: 0, oy: 0, zoom: 1, px: 0, py: 0, base: 40 };
 const imgCache = new Map();
 function img(src) {
   if (!imgCache.has(src)) { const im = new Image(); im.onload = draw; im.src = src; imgCache.set(src, im); }
@@ -541,8 +554,11 @@ function draw() {
   if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  view.size = Math.min(w / 12.4, h / 11.15);
-  view.ox = w / 2; view.oy = h / 2;
+  view.base = Math.min(w / 12.4, h / 11.15);
+  view.size = view.base * view.zoom;
+  clampPan(w, h);
+  view.ox = w / 2 + view.px; view.oy = h / 2 + view.py;
+  ctx.imageSmoothingQuality = 'high';
   const s = view.size;
   tokens = [];
   const hl = mode?.cands ?? new Map();
@@ -554,7 +570,7 @@ function draw() {
     if (t.kind === 2) { ctx.fillStyle = '#2a2530'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else if (!cols.length) { ctx.fillStyle = '#5b5762'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else {
-      const tex = tileImg(t.colors);
+      const tex = tileImg(t.colors, 2 * s * dpr);
       if (tex) {
         ctx.fillStyle = '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
         ctx.drawImage(tex, x - s * Math.sqrt(3) / 2, y - s, s * Math.sqrt(3), 2 * s);
@@ -605,7 +621,7 @@ function drawToken(x, y, r, it, hl) {
     const pl = S.players[owner]; label = `♛${pl.leader_hp}`;
   } else {
     const u = S.units[it.unit]; owner = u.owner;
-    src = u.elemental ? ELEMENTAL_ART : art(unitCard(u.card.index));
+    src = u.elemental ? null : art(unitCard(u.card.index));
     label = `${u.atk}/${u.hp}`;
     dim = u.tapped || (u.sick && !u.elemental);
     if (u.fire) badge += '🔥' + u.fire;
@@ -704,7 +720,66 @@ function draft(resume) {
 const spellRef = k => ({ kind: 2, index: CARDS.spells.findIndex(s => s.id === NEUTRALS[k]), copy: 0 });
 
 // ---- wiring ----
-canvas.addEventListener('click', e => { const r = canvas.getBoundingClientRect(); clickBoard(e.clientX - r.left, e.clientY - r.top); });
+// ---- zoom & pan: wheel / pinch zoom around the pointer, drag to pan ----
+const ZMIN = 1, ZMAX = 4;
+function clampPan(w, h) {
+  const mx = Math.max(0, view.base * view.zoom * 6.2 - w / 2 + view.base);
+  const my = Math.max(0, view.base * view.zoom * 5.6 - h / 2 + view.base);
+  if (view.zoom <= ZMIN) { view.px = 0; view.py = 0; return; }
+  view.px = Math.max(-mx, Math.min(mx, view.px)); view.py = Math.max(-my, Math.min(my, view.py));
+}
+function zoomAt(x, y, f) {
+  const z = Math.max(ZMIN, Math.min(ZMAX, view.zoom * f)), k = z / view.zoom;
+  const cx = canvas.clientWidth / 2, cy = canvas.clientHeight / 2;
+  view.px = x - cx - (x - cx - view.px) * k; view.py = y - cy - (y - cy - view.py) * k;
+  view.zoom = z; draw();
+}
+const zoomCentre = f => zoomAt(canvas.clientWidth / 2, canvas.clientHeight / 2, f);
+function zoomReset() { view.zoom = 1; view.px = view.py = 0; draw(); }
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)));
+}, { passive: false });
+const ptrs = new Map();
+let drag = null, swallowClick = false;
+canvas.addEventListener('pointerdown', e => {
+  canvas.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  drag = { moved: false }; swallowClick = false;
+});
+canvas.addEventListener('pointermove', e => {
+  const p = ptrs.get(e.pointerId); if (!p || !drag) return;
+  const r = canvas.getBoundingClientRect();
+  if (ptrs.size >= 2) {
+    const [a, b] = [...ptrs.values()];
+    const d0 = Math.hypot(a.x - b.x, a.y - b.y);
+    p.x = e.clientX; p.y = e.clientY;
+    const [a2, b2] = [...ptrs.values()];
+    const d1 = Math.hypot(a2.x - b2.x, a2.y - b2.y);
+    if (d0 > 0) zoomAt((a2.x + b2.x) / 2 - r.left, (a2.y + b2.y) / 2 - r.top, d1 / d0);
+    drag.moved = true; return;
+  }
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  drag.moved = true; canvas.classList.add('panning');
+  p.x = e.clientX; p.y = e.clientY;
+  view.px += dx; view.py += dy; draw();
+});
+const ptrEnd = e => {
+  ptrs.delete(e.pointerId);
+  if (drag?.moved) swallowClick = true;
+  if (!ptrs.size) { drag = null; canvas.classList.remove('panning'); }
+};
+canvas.addEventListener('pointerup', ptrEnd);
+canvas.addEventListener('pointercancel', ptrEnd);
+canvas.addEventListener('click', e => {
+  if (swallowClick) { swallowClick = false; return; }
+  const r = canvas.getBoundingClientRect(); clickBoard(e.clientX - r.left, e.clientY - r.top);
+});
+$('zoom-in').onclick = () => zoomCentre(1.25);
+$('zoom-out').onclick = () => zoomCentre(0.8);
+$('zoom-reset').onclick = zoomReset;
 canvas.addEventListener('mousemove', e => {
   const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
   const t = tokens.find(t => Math.hypot(t.x - x, t.y - y) <= t.r);
@@ -721,6 +796,10 @@ $('modal-close').onclick = closeModal;
 window.addEventListener('resize', draw);
 window.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeModal(); setMode(null); }
+  if (e.target.closest?.('input, textarea')) return;
+  if (e.key === '+' || e.key === '=') zoomCentre(1.25);
+  if (e.key === '-') zoomCentre(0.8);
+  if (e.key === '0') zoomReset();
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
 });
 function undo() {
@@ -730,6 +809,8 @@ function undo() {
 }
 
 const HELP = `Хотсит: оба игрока за одним экраном, руки открыты.
+
+Поле: колесо мыши или щипок — зум, перетаскивание — сдвиг; +/−/0 на клавиатуре или кнопки внизу поля.
 
 Фаза Лидера: кликните карту в руке, чтобы призвать юнита или сыграть заклинание; подсвеченные гексы и фишки — допустимые цели. Кнопки слева/справа: добыча, ритуал, алхимия, Unlock PM, способности Лидера. Клик по своему Лидеру — перемещение.
 Фаза движения: кликните своего юнита, затем подсвеченный гекс.
