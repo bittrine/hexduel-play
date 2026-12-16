@@ -34,9 +34,13 @@ const TILE_HAVE = new Set(['b', 'w', 'r', 'g', 'bw', 'br', 'bg', 'wr', 'rg', 'wg
 // Tile art is 554x640; a single bilinear drawImage minifying it 4-8x aliases the ink lines into mush.
 // Keep a halving pyramid per tile and draw from the smallest level at least as big as the target.
 const tilePyr = new Map();
-function tileImg(mask, px) {
-  const k = TILE_KEYS[mask];
+// Extra art variants per tile set (<key>2.webp, ...); a cell always shows the same one.
+const TILE_VARIANTS = { g: 2 };
+function tileImg(mask, px, cell = 0) {
+  let k = TILE_KEYS[mask];
   if (!TILE_HAVE.has(k)) return null;
+  const nv = TILE_VARIANTS[k] || 1, v = nv > 1 ? ((cell * 2654435761) >>> 0) % 7 % nv : 0;
+  if (v) k += v + 1;
   const im = img(`tiles/${k}.webp`);
   if (!im.complete || !im.naturalWidth) return null;
   if (!tilePyr.has(k)) {
@@ -575,7 +579,7 @@ function draw() {
     if (t.kind === 2) { ctx.fillStyle = '#2a2530'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else if (!cols.length) { ctx.fillStyle = '#5b5762'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else {
-      const tex = tileImg(t.colors, 2 * s * dpr);
+      const tex = tileImg(t.colors, 2 * s * dpr, c);
       if (tex) {
         ctx.fillStyle = '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
         ctx.drawImage(tex, x - s * Math.sqrt(3) / 2, y - s, s * Math.sqrt(3), 2 * s);
