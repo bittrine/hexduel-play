@@ -30,7 +30,7 @@ const TILE_COLOR = {
   bg: '#1f5a2e',  // Myrkvið: dark green
 };
 const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
-const TILE_HAVE = new Set(['b', 'w', 'r', 'g', 'bw', 'br', 'bg', 'wr', 'rg']);
+const TILE_HAVE = new Set(['b', 'w', 'r', 'g', 'bw', 'br', 'bg', 'wr', 'rg', 'wg']);
 // Tile art is 554x640; a single bilinear drawImage minifying it 4-8x aliases the ink lines into mush.
 // Keep a halving pyramid per tile and draw from the smallest level at least as big as the target.
 const tilePyr = new Map();
