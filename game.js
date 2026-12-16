@@ -21,7 +21,7 @@ const TILE_COLOR = {
   b: '#c9b8de',   // Death: pale deathly lilac
   w: '#f4e7c5',   // Light: cream
   r: '#e0201b',   // Fire: saturated scarlet
-  g: '#1f3b80',   // Nature (forest): dark blue
+  g: '#6fcf6a',   // Nature (forest): light green
   wr: '#ff8a12',  // Order: bright orange
   rg: '#8a5a32',  // Mountain Masters: brown
   bw: '#9c9c9c',  // Architects: grey
@@ -537,7 +537,7 @@ function draw() {
   if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  view.size = Math.min(w / 12.5, h / 11.4);
+  view.size = Math.min(w / 12.4, h / 11.15);
   view.ox = w / 2; view.oy = h / 2;
   const s = view.size;
   tokens = [];
