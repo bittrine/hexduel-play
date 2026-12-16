@@ -16,8 +16,19 @@ const PH = { Leader: 0, Movement: 1, Combat: 2, GameOver: 3 };
 const NONE = 255;
 const COLORS = ['B', 'W', 'R', 'G'];
 const COLOR_RU = ['Чёрная', 'Белая', 'Красная', 'Зелёная'];
-// Tile art (assets/tiles): one ink drawing per colour set, tinted by colour.
-const TILE_TINT = ['#a96bff', '#ffd84a', '#ff5733', '#3fe05f'];
+// Tile art (assets/tiles): one ink drawing per colour set, tinted with that set's faction colour.
+const TILE_COLOR = {
+  b: '#c9b8de',   // Death: pale deathly lilac
+  w: '#f4e7c5',   // Light: cream
+  r: '#e0201b',   // Fire: saturated scarlet
+  g: '#1f3b80',   // Nature (forest): dark blue
+  wr: '#ff8a12',  // Order: bright orange
+  rg: '#8a5a32',  // Mountain Masters: brown
+  bw: '#9c9c9c',  // Architects: grey
+  wg: '#b5d334',  // Elves: chrysolite
+  br: '#9b1730',  // Inferno (demons): crimson
+  bg: '#4e6a4a',  // Myrkvið: moss (not chosen yet)
+};
 const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
 const TILE_HAVE = new Set(['b', 'w', 'r', 'bw', 'br', 'wr', 'rg']);
 function tileImg(mask) {
@@ -26,7 +37,6 @@ function tileImg(mask) {
   const im = img(`tiles/${k}.webp`);
   return im.complete && im.naturalWidth ? im : null;
 }
-const TILE_FILL = TILE_TINT;
 const ERR = ['ок', 'игра окончена', 'не та фаза', 'нет AP', 'неверный выбор', 'сюда нельзя', 'не хватает маны',
              'лимит населения', 'юнит не готов', 'вне радиуса', 'Лидер мёртв', 'ещё не реализовано',
              'неверная цель', 'не хватает Крови'];
@@ -543,12 +553,7 @@ function draw() {
         ctx.drawImage(tex, x - s, y - s * Math.sqrt(3) / 2, 2 * s, s * Math.sqrt(3));
         ctx.globalCompositeOperation = 'multiply';
       }
-      const fill = tex ? TILE_TINT : TILE_FILL;
-      ctx.fillStyle = fill[cols[0]]; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
-      if (cols[1] !== undefined) {
-        ctx.fillStyle = fill[cols[1]];
-        ctx.beginPath(); ctx.moveTo(x - s, y + s); ctx.lineTo(x + s, y - s); ctx.lineTo(x + s, y + s); ctx.fill();
-      }
+      ctx.fillStyle = TILE_COLOR[TILE_KEYS[t.colors]] ?? '#777'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
       ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();
