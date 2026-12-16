@@ -17,7 +17,7 @@ const NONE = 255;
 const COLORS = ['B', 'W', 'R', 'G'];
 const COLOR_RU = ['Чёрная', 'Белая', 'Красная', 'Зелёная'];
 // Tile art (assets/tiles): one ink drawing per colour set, tinted by colour.
-const TILE_TINT = ['#9c8cba', '#fff6dc', '#f0906e', '#97c987'];
+const TILE_TINT = ['#a96bff', '#ffd84a', '#ff5733', '#3fe05f'];
 const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
 const TILE_HAVE = new Set(['b', 'w', 'r', 'bw', 'br', 'wr', 'rg']);
 function tileImg(mask) {
@@ -26,7 +26,7 @@ function tileImg(mask) {
   const im = img(`tiles/${k}.webp`);
   return im.complete && im.naturalWidth ? im : null;
 }
-const TILE_FILL = ['#4a3d5e', '#e6dfcc', '#c4472c', '#4a8a3c'];
+const TILE_FILL = TILE_TINT;
 const ERR = ['ок', 'игра окончена', 'не та фаза', 'нет AP', 'неверный выбор', 'сюда нельзя', 'не хватает маны',
              'лимит населения', 'юнит не готов', 'вне радиуса', 'Лидер мёртв', 'ещё не реализовано',
              'неверная цель', 'не хватает Крови'];
