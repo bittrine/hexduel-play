@@ -563,6 +563,7 @@ function draw() {
   clampPan(w, h);
   view.ox = w / 2 + view.px; view.oy = h / 2 + view.py;
   ctx.imageSmoothingQuality = 'high';
+  canvas.style.touchAction = view.zoom > ZMIN ? 'pinch-zoom' : 'manipulation';
   const s = view.size;
   tokens = [];
   const hl = mode?.cands ?? new Map();
@@ -748,24 +749,18 @@ canvas.addEventListener('wheel', e => {
 const ptrs = new Map();
 let drag = null, swallowClick = false;
 canvas.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
   canvas.setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   drag = { moved: false }; swallowClick = false;
 });
 canvas.addEventListener('pointermove', e => {
-  const p = ptrs.get(e.pointerId); if (!p || !drag) return;
-  const r = canvas.getBoundingClientRect();
-  if (ptrs.size >= 2) {
-    const [a, b] = [...ptrs.values()];
-    const d0 = Math.hypot(a.x - b.x, a.y - b.y);
-    p.x = e.clientX; p.y = e.clientY;
-    const [a2, b2] = [...ptrs.values()];
-    const d1 = Math.hypot(a2.x - b2.x, a2.y - b2.y);
-    if (d0 > 0) zoomAt((a2.x + b2.x) / 2 - r.left, (a2.y + b2.y) / 2 - r.top, d1 / d0);
-    drag.moved = true; return;
-  }
+  const p = ptrs.get(e.pointerId); if (!p || !drag || ptrs.size > 1) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
-  if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+  // A tap jitters a few screen pixels; on a zoomed-out page ("desktop site" on a phone) that is many CSS pixels.
+  const thr = (e.pointerType === 'mouse' ? 5 : 12) / (window.visualViewport?.scale || 1);
+  if (!drag.moved && Math.hypot(dx, dy) < thr) return;
+  if (view.zoom <= ZMIN) return;   // nothing to pan; on touch the browser scrolls the page instead
   drag.moved = true; canvas.classList.add('panning');
   p.x = e.clientX; p.y = e.clientY;
   view.px += dx; view.py += dy; draw();
@@ -814,7 +809,7 @@ function undo() {
 
 const HELP = `Хотсит: оба игрока за одним экраном, руки открыты.
 
-Поле: колесо мыши или щипок — зум, перетаскивание — сдвиг; +/−/0 на клавиатуре или кнопки внизу поля.
+Поле: колесо мыши или кнопки +/−/⟲ внизу поля (клавиши +/−/0) — зум; перетаскивание приближенного поля — сдвиг.
 
 Фаза Лидера: кликните карту в руке, чтобы призвать юнита или сыграть заклинание; подсвеченные гексы и фишки — допустимые цели. Кнопки слева/справа: добыча, ритуал, алхимия, Unlock PM, способности Лидера. Клик по своему Лидеру — перемещение.
 Фаза движения: кликните своего юнита, затем подсвеченный гекс.
