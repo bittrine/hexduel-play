@@ -191,17 +191,20 @@ function img(src) {
   if (!imgCache.has(src)) { const im = new Image(); im.onload = draw; im.src = src; imgCache.set(src, im); }
   return imgCache.get(src);
 }
+// The core's axial grid is laid out flat-top with city A north; the view turns it 90° counter-clockwise:
+// pointy-top hexes (tile art upright), city A on the left, city B on the right.
 function centre(c) {
   const [q, r] = GEO[c];
-  return [view.ox + view.size * 1.5 * q, view.oy + view.size * Math.sqrt(3) * (r + q / 2)];
+  const fx = 1.5 * q, fy = Math.sqrt(3) * (r + q / 2);   // flat-top layout
+  return [view.ox + view.size * fy, view.oy - view.size * fx];
 }
 function hexPath(x, y, s) {
   ctx.beginPath();
-  for (let k = 0; k < 6; k++) { const a = Math.PI / 3 * k; ctx.lineTo(x + s * Math.cos(a), y + s * Math.sin(a)); }
+  for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + Math.PI / 3 * k; ctx.lineTo(x + s * Math.cos(a), y + s * Math.sin(a)); }
   ctx.closePath();
 }
 function cellAt(px, py) {
-  const s = view.size, x = px - view.ox, y = py - view.oy;
+  const s = view.size, x = -(py - view.oy), y = px - view.ox;   // back to the flat-top frame
   let q = (2 / 3 * x) / s, r = (-1 / 3 * x + Math.sqrt(3) / 3 * y) / s;
   let rq = Math.round(q), rr = Math.round(r), rs = Math.round(-q - r);
   const dq = Math.abs(rq - q), dr = Math.abs(rr - r), ds = Math.abs(rs + q + r);
@@ -534,7 +537,7 @@ function draw() {
   if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  view.size = Math.min(w / 11.4, h / 12.5);
+  view.size = Math.min(w / 12.5, h / 11.4);
   view.ox = w / 2; view.oy = h / 2;
   const s = view.size;
   tokens = [];
@@ -550,7 +553,7 @@ function draw() {
       const tex = tileImg(t.colors);
       if (tex) {
         ctx.fillStyle = '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
-        ctx.drawImage(tex, x - s, y - s * Math.sqrt(3) / 2, 2 * s, s * Math.sqrt(3));
+        ctx.drawImage(tex, x - s * Math.sqrt(3) / 2, y - s, s * Math.sqrt(3), 2 * s);
         ctx.globalCompositeOperation = 'multiply';
       }
       ctx.fillStyle = TILE_COLOR[TILE_KEYS[t.colors]] ?? '#777'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
