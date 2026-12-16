@@ -16,6 +16,16 @@ const PH = { Leader: 0, Movement: 1, Combat: 2, GameOver: 3 };
 const NONE = 255;
 const COLORS = ['B', 'W', 'R', 'G'];
 const COLOR_RU = ['Чёрная', 'Белая', 'Красная', 'Зелёная'];
+// Tile art (assets/tiles): one ink drawing per colour set, tinted by colour.
+const TILE_TINT = ['#9c8cba', '#fff6dc', '#f0906e', '#97c987'];
+const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
+const TILE_HAVE = new Set(['b', 'w', 'r', 'bw', 'br', 'wr', 'rg']);
+function tileImg(mask) {
+  const k = TILE_KEYS[mask];
+  if (!TILE_HAVE.has(k)) return null;
+  const im = img(`tiles/${k}.webp`);
+  return im.complete && im.naturalWidth ? im : null;
+}
 const TILE_FILL = ['#4a3d5e', '#e6dfcc', '#c4472c', '#4a8a3c'];
 const ERR = ['ок', 'игра окончена', 'не та фаза', 'нет AP', 'неверный выбор', 'сюда нельзя', 'не хватает маны',
              'лимит населения', 'юнит не готов', 'вне радиуса', 'Лидер мёртв', 'ещё не реализовано',
@@ -527,11 +537,19 @@ function draw() {
     if (t.kind === 2) { ctx.fillStyle = '#2a2530'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else if (!cols.length) { ctx.fillStyle = '#5b5762'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else {
-      ctx.fillStyle = TILE_FILL[cols[0]]; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
+      const tex = tileImg(t.colors);
+      if (tex) {
+        ctx.fillStyle = '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
+        ctx.drawImage(tex, x - s, y - s * Math.sqrt(3) / 2, 2 * s, s * Math.sqrt(3));
+        ctx.globalCompositeOperation = 'multiply';
+      }
+      const fill = tex ? TILE_TINT : TILE_FILL;
+      ctx.fillStyle = fill[cols[0]]; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
       if (cols[1] !== undefined) {
-        ctx.fillStyle = TILE_FILL[cols[1]];
+        ctx.fillStyle = fill[cols[1]];
         ctx.beginPath(); ctx.moveTo(x - s, y + s); ctx.lineTo(x + s, y - s); ctx.lineTo(x + s, y + s); ctx.fill();
       }
+      ctx.globalCompositeOperation = 'source-over';
     }
     ctx.restore();
     hexPath(x, y, s * 0.97);
