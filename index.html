@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hex Duel — прототип</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="draft" class="screen hidden">
+  <header>
+    <h1>Hex Duel <small>прототип: Огонь против Смерти</small></h1>
+    <p id="draft-status"></p>
+    <div class="row">
+      <button id="draft-random">Раздать нейтральные случайно</button>
+      <button id="draft-continue" class="hidden">Продолжить сохранённую игру</button>
+    </div>
+  </header>
+  <div class="draft-sides">
+    <div><h3 class="p0">Огонь</h3><div id="draft-p0" class="cards small"></div></div>
+    <div><h3 class="p1">Смерть</h3><div id="draft-p1" class="cards small"></div></div>
+  </div>
+  <div id="draft-pool" class="cards"></div>
+</div>
+
+<div id="game" class="screen hidden">
+  <div id="topbar">
+    <span id="turninfo"></span>
+    <span id="phases"></span>
+    <span class="spacer"></span>
+    <button id="btn-next" class="primary"></button>
+    <button id="btn-undo" title="Отменить последнее действие (Ctrl+Z)">Отменить</button>
+    <button id="btn-new">Новая игра</button>
+    <button id="btn-help">Правила UI</button>
+  </div>
+  <div id="prompt" class="hidden"><span id="prompt-text"></span><span id="prompt-opts"></span><button id="prompt-cancel">Отмена (Esc)</button></div>
+  <div id="main">
+    <aside id="panel0" class="panel"></aside>
+    <div id="boardwrap"><canvas id="board"></canvas><div id="toast" class="hidden"></div></div>
+    <aside id="panel1" class="panel"></aside>
+  </div>
+  <div id="bottom">
+    <div id="hand" class="cards"></div>
+    <div id="side">
+      <div id="detail"></div>
+      <div id="log"></div>
+    </div>
+  </div>
+</div>
+
+<div id="modal" class="hidden"><div class="box"><h3 id="modal-title"></h3><div id="modal-body"></div><button id="modal-close">Закрыть</button></div></div>
+
+<noscript>Нужен JavaScript и WebAssembly.</noscript>
+<script type="module" src="game.js"></script>
+</body>
+</html>
