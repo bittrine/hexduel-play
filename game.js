@@ -30,7 +30,7 @@ const TILE_COLOR = {
   bg: '#1f5a2e',  // Myrkvið: dark green
 };
 const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
-const TILE_HAVE = new Set(['b', 'w', 'r', 'bw', 'br', 'wr', 'rg']);
+const TILE_HAVE = new Set(['b', 'w', 'r', 'g', 'bw', 'br', 'bg', 'wr', 'rg']);
 function tileImg(mask) {
   const k = TILE_KEYS[mask];
   if (!TILE_HAVE.has(k)) return null;
