@@ -27,7 +27,7 @@ const TILE_COLOR = {
   bw: '#9c9c9c',  // Architects: grey
   wg: '#b5d334',  // Elves: chrysolite
   br: '#9b1730',  // Inferno (demons): crimson
-  bg: '#4e6a4a',  // Myrkvið: moss (not chosen yet)
+  bg: '#1f5a2e',  // Myrkvið: dark green
 };
 const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
 const TILE_HAVE = new Set(['b', 'w', 'r', 'bw', 'br', 'wr', 'rg']);
