@@ -96,7 +96,7 @@ const SPELL_UI = {
 
 // ---- core calls ----
 const cmdArgs = c => [c.type, c.a ?? 0, c.b ?? 0, c.cell ?? NONE, c.unit ?? 0, c.target ?? 0, c.tid ?? 0,
-  ...(c.extra ?? [NONE, NONE, NONE, NONE])];
+  ...(c.extra ?? [NONE, NONE, NONE, NONE]), (c.pay ?? []).reduce((acc, v, i) => acc | (v & 15) << 4 * i, 0)];
 const tryCmd = c => M._hd_try(...cmdArgs(c));
 const mask = (lo, hi) => { const s = new Set(); for (let i = 0; i < 32; i++) { if (lo >>> i & 1) s.add(i); if (hi >>> i & 1) s.add(i + 32); } return s; };
 let S = null;            // current state JSON
@@ -106,7 +106,66 @@ function refresh() { S = JSON.parse(M.UTF8ToString(M._hd_state())); }
 function events() { return JSON.parse(M.UTF8ToString(M._hd_events())); }
 function persist() { localStorage.setItem('hexduel.save', JSON.stringify(save)); }
 
+// ---- paying the generic ("any") part of a cost: the player picks the colours ----
+const CIDX = { B: 0, W: 1, R: 2, G: 3 };
+function genericChoice(c) {
+  if ((c.type !== T.Summon && c.type !== T.CastSpell) || c.pay) return null;
+  const pl = S.players[S.active], ref = pl.hand[c.a];
+  if (!ref) return null;
+  const card = cardOf(ref);
+  if (card.id === 'death.unholy_reanimation' && c.b === 1) return null;   // paid with Blood: fixed cost
+  const cost = [0, 0, 0, 0, 0];
+  for (const [k, v] of Object.entries(card.im || {})) cost[k === 'any' ? 4 : CIDX[k]] = v;
+  if (pl.arcane_focus) { let k = 0; for (let i = 1; i < 5; i++) if (cost[i] > cost[k]) k = i; if (cost[k] > 0) cost[k]--; }
+  const n = cost[4];
+  if (!n) return null;
+  const pmCost = card.pm ?? card.pm_lock ?? {};
+  const im = COLORS.map((col, i) => Math.max(0, pl.im[i] - cost[i]));
+  const pm = COLORS.map((col, i) => pl.unlocked_pm ? Math.max(0, pl.pm[i] - (pmCost[col] || 0)) : 0);
+  const avail = im.map((v, i) => v + pm[i]);
+  if (avail.filter(Boolean).length < 2) return null;     // a single colour can pay: nothing to choose
+  return { n, im, pm, avail };
+}
+function payPicker(c, gc) {
+  const pay = [0, 0, 0, 0];
+  for (let left = gc.n; left > 0;) {                      // start from the automatic choice: largest IM first
+    let best = -1;
+    for (let i = 0; i < 4; i++) if (gc.im[i] - pay[i] > 0 && (best < 0 || gc.im[i] - pay[i] > gc.im[best] - pay[best])) best = i;
+    if (best < 0) for (let i = 0; i < 4; i++) if (gc.avail[i] - pay[i] > 0) { best = i; break; }
+    if (best < 0) break;
+    pay[best]++; left--;
+  }
+  const name = nameOf(cardOf(S.players[S.active].hand[c.a]));
+  openModal(`${name}: чем оплатить ${gc.n} любой маны`, body => {
+    const rows = document.createElement('div'); rows.className = 'payrows';
+    const ok = Object.assign(document.createElement('button'), { textContent: 'Оплатить' });
+    const render = () => {
+      const sum = pay.reduce((a, b) => a + b, 0);
+      rows.innerHTML = '';
+      COLORS.forEach((col, i) => {
+        if (!gc.avail[i]) return;
+        const r = document.createElement('div'); r.className = 'payrow';
+        const src = gc.pm[i] ? ` <small>(IM ${gc.im[i]}, PM ${gc.pm[i]})</small>` : ` <small>(IM ${gc.im[i]})</small>`;
+        r.innerHTML = `<span class="pip ${col}">${pay[i]}</span>${src}`;
+        const minus = Object.assign(document.createElement('button'), { textContent: '−', disabled: pay[i] === 0 });
+        const plus = Object.assign(document.createElement('button'), { textContent: '+', disabled: pay[i] >= gc.avail[i] || sum >= gc.n });
+        minus.onclick = () => { pay[i]--; render(); };
+        plus.onclick = () => { pay[i]++; render(); };
+        r.prepend(minus); r.append(plus);
+        rows.append(r);
+      });
+      ok.disabled = sum !== gc.n;
+      ok.textContent = sum === gc.n ? 'Оплатить' : `Оплатить (${sum}/${gc.n})`;
+    };
+    ok.onclick = () => { closeModal(); doCmd({ ...c, pay: [...pay] }); };
+    render();
+    body.append(rows, ok);
+  });
+}
+
 function doCmd(c) {
+  const gc = genericChoice(c);
+  if (gc) { payPicker(c, gc); return true; }
   const e = M._hd_apply(...cmdArgs(c));
   if (e !== 0) { toast('Нельзя: ' + ERR[e]); return false; }
   save.log.push(c); persist();
@@ -824,7 +883,7 @@ const HELP = `Хотсит: оба игрока за одним экраном, 
 Ctrl+Z — отменить последнее действие. Игра сохраняется в браузере.`;
 
 // debugging / automated checks
-window.hexduel = { state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd };
+window.hexduel = { state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd, genericChoice, payPicker, cmdArgs };
 
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('hexduel.save')); } catch { saved = null; }

@@ -91,3 +91,7 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 #modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px;
   max-width: 900px; max-height: 85vh; overflow-y: auto; }
 #modal-body { margin: 8px 0; white-space: pre-wrap; }
+
+.payrows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.payrow { display: flex; align-items: center; gap: 8px; }
+.payrow button { width: 30px; height: 28px; padding: 0; }
