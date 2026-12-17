@@ -1,12 +1,12 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v32';
-import { makeAI } from './ai.js?v=v32';
-import { makeSFX, makeFX } from './fx.js?v=v32';
+import createHexduel from './hexduel.js?v=v33';
+import { makeAI } from './ai.js?v=v33';
+import { makeSFX, makeFX } from './fx.js?v=v33';
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v32')).json();
+const CARDS = await (await fetch('cards.json?v=v33')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -1005,7 +1005,7 @@ function tokenInfo(it) {
   return { owner: u.owner, label: `${u.atk}/${u.hp}`, dim: u.tapped || (u.sick && !u.elemental), badge };
 }
 // Which way each sprite's art looks: 1 right, -1 left (others face the viewer and are never flipped).
-const SPRITE_FACING = { 'death/gargoyle': 1, 'death/ghoul': -1, 'fire/dragonslayer': 1, 'fire/pyromancer': -1,
+const SPRITE_FACING = { 'death/gargoyle': 1, 'death/ghoul': -1, 'fire/dragonslayer': 1, 'fire/fire_salamander': 1, 'fire/pyromancer': -1,
   'light/saint': -1, 'nature/druid': -1, 'nature/shapeshifter_she_bear': -1, 'nature/wild_boar': 1 };
 // A figure standing on a coloured base: base colour and glow = owner; a figure that looks sideways turns to the board's centre.
 function drawStandee(x, y, r, it, hl, sp) {
