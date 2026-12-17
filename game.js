@@ -1003,7 +1003,7 @@ function tokenInfo(it) {
   return { owner: u.owner, label: `${u.atk}/${u.hp}`, dim: u.tapped || (u.sick && !u.elemental), badge };
 }
 // Which way each sprite's art looks: 1 right, -1 left (others face the viewer and are never flipped).
-const SPRITE_FACING = { 'death/gargoyle': 1, 'death/ghoul': -1, 'death/reaper': 1, 'fire/dragonslayer': 1, 'fire/pyromancer': -1,
+const SPRITE_FACING = { 'death/gargoyle': 1, 'death/ghoul': -1, 'fire/dragonslayer': 1, 'fire/pyromancer': -1,
   'light/saint': -1, 'nature/druid': -1, 'nature/shapeshifter_she_bear': -1, 'nature/wild_boar': 1 };
 // A figure standing on a coloured base: base colour and glow = owner; a figure that looks sideways turns to the board's centre.
 function drawStandee(x, y, r, it, hl, sp) {
