@@ -1,12 +1,12 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v33';
-import { makeAI } from './ai.js?v=v33';
-import { makeSFX, makeFX } from './fx.js?v=v33';
+import createHexduel from './hexduel.js?v=v34';
+import { makeAI } from './ai.js?v=v34';
+import { makeSFX, makeFX } from './fx.js?v=v34';
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v33')).json();
+const CARDS = await (await fetch('cards.json?v=v34')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -39,17 +39,18 @@ const TILE_COLOR = {
   br: '#9b1730',  // Inferno (demons): crimson
   bg: '#1f5a2e',  // Myrkvið: dark green
 };
-const RIVER_COLOR = '#6cb8e0';   // Nature River / Lake: forest art under a water tint (no river art yet)
+const RIVER_COLOR = '#6cb8e0';   // Nature River / Lake: lake art (g2) under a water tint
 const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
 const TILE_HAVE = new Set(['b', 'w', 'r', 'g', 'bw', 'br', 'bg', 'wr', 'rg', 'wg']);
 // Tile art is 554x640; a single bilinear drawImage minifying it 4-8x aliases the ink lines into mush.
 // Keep a halving pyramid per tile and draw from the smallest level at least as big as the target.
 const tilePyr = new Map();
 // Extra art variants per tile set (<key>2.webp, ...); a cell always shows the same one.
-const TILE_VARIANTS = { g: 2, b: 2 };
-function tileImg(mask, px, cell = 0) {
+const TILE_VARIANTS = { b: 2 };   // random art variants per cell; Nature picks by subtype (tileImg)
+function tileImg(mask, px, cell = 0, sub = 0) {
   let k = TILE_KEYS[mask];
   if (!TILE_HAVE.has(k)) return null;
+  if (k === 'g') return sub === 2 ? pyramid('g2', 'tiles/g2.webp', px) : pyramid('g', 'tiles/g.webp', px);   // River/Lake = lake art, Forest = forest art
   const nv = TILE_VARIANTS[k] || 1, v = nv > 1 ? ((cell * 2654435761) >>> 0) % 7 % nv : 0;
   if (v) k += v + 1;
   return pyramid(k, `tiles/${k}.webp`, px);
@@ -872,7 +873,7 @@ function draw() {
     }
     else if (!cols.length) { ctx.fillStyle = '#5b5762'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else {
-      const tex = tileImg(t.colors, 2 * s * dpr, c);
+      const tex = tileImg(t.colors, 2 * s * dpr, c, t.sub);
       if (tex) {
         ctx.fillStyle = '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
         ctx.drawImage(tex, x - s * Math.sqrt(3) / 2, y - s, s * Math.sqrt(3), 2 * s);
