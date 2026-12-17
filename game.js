@@ -233,8 +233,10 @@ function cardEl(ref, { small = false, off = false } = {}) {
   const icon = c.faction === 2 ? '🔥' : c.faction === 0 ? '🩸' : '✦';
   el.innerHTML = `<div class="art ${a ? '' : 'spell'}" ${a ? `style="background-image:url(${a})"` : ''}>${a ? '' : icon}
       <div class="cost">${costHtml(c)}</div></div>
-    <div class="name">${nameOf(c)}</div><div class="sub">${sub}</div>${small ? '' : `<div class="txt">${esc(c.text)}</div>`}`;
+      <div class="cap"><div class="name">${nameOf(c)}</div><div class="sub">${sub}</div></div>`;
+  // The card face is art only; its text goes to the detail panel on hover, or on tap (no hover on touch).
   el.addEventListener('mouseenter', () => detailCard(ref));
+  el.addEventListener('click', () => detailCard(ref), true);
   return el;
 }
 function esc(s) { return (s || '').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]); }
@@ -248,7 +250,8 @@ function detailCard(ref, extra = '') {
   } else {
     head = `${c.duration || ''}${c.range != null ? ' · радиус ' + c.range : ''}${c.ap === 0 ? ' · 0 AP' : ''}`;
   }
-  $('detail').innerHTML = `<h3>${nameOf(c)} <span class="mana">${costHtml(c)}</span></h3>${esc(head)}${extra}\n\n${esc(c.text)}`;
+  const html = `<h3>${nameOf(c)} <span class="mana">${costHtml(c)}</span></h3>${esc(head)}${extra}\n\n${esc(c.text)}`;
+  for (const d of document.querySelectorAll('.detail')) d.innerHTML = html;
 }
 function detailUnit(i) {
   const u = S.units[i];
@@ -756,8 +759,11 @@ function logEvents(evs, before) {
 }
 
 // ---- draft ----
+let lastPointer = 'mouse';
+document.addEventListener('pointerdown', e => { lastPointer = e.pointerType; }, true);
 function draft(resume) {
   const picks = [];
+  let preview = -1;
   const render = () => {
     const turn = picks.length;
     $('draft-status').innerHTML = turn < DRAFT_ORDER.length
@@ -771,7 +777,12 @@ function draft(resume) {
     NEUTRALS.forEach((id, k) => {
       if (picks.includes(k)) return;
       const el = cardEl(spellRef(k));
-      el.onclick = () => { picks.push(k); if (picks.length === DRAFT_ORDER.length) finish(); else render(); };
+      if (k === preview) el.classList.add('sel');
+      el.onclick = () => {
+        if (lastPointer !== 'mouse' && preview !== k) { preview = k; render(); return; }   // touch: 1st tap reads
+        preview = -1;
+        picks.push(k); if (picks.length === DRAFT_ORDER.length) finish(); else render();
+      };
       pool.appendChild(el);
     });
   };
