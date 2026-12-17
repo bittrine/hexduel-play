@@ -199,9 +199,14 @@ const cardOf = ref => ref.kind === 1 ? unitCard(ref.index) : spellCard(ref.index
 const nameOf = c => c.ru || c.en || c.id;
 const unitName = u => u.elemental ? 'Элементаль маны' : nameOf(unitCard(u.card.index));
 const ELEMENTAL_ART = 'art/neutral/mana_elemental.webp';
+// Neutral spells with art in assets/cards/neutral (Dispel has none yet).
+const NEUTRAL_ART = new Set(['mana_conversion', 'mana_surge', 'crystallize', 'emergency_provisions', 'scry',
+  'salvage', 'arcane_focus', 'spell_shield']);
 const art = c => {
   if (c.id === 'neutral.summon_elemental') return ELEMENTAL_ART;
-  const [f, s] = c.id.split('.'); return f === 'fire' || f === 'death' ? `art/${f}/${s}.webp` : null;
+  const [f, s] = c.id.split('.');
+  if (f === 'neutral') return NEUTRAL_ART.has(s) ? `art/neutral/${s}.webp` : null;
+  return f === 'fire' || f === 'death' ? `art/${f}/${s}.webp` : null;
 };
 const leaderArt = p => `art/${p === 0 ? 'fire/pyromancer' : 'death/lich'}.webp`;
 function pips(cost, cls = '') {
