@@ -254,6 +254,11 @@ function startGame(s) {
 
 // ---- helpers over data ----
 const $ = id => document.getElementById(id);
+// Phone layout (portrait, or a short landscape screen); keep in sync with the media query in style.css.
+const PHONE = matchMedia('(max-width: 760px), (max-aspect-ratio: 4/5), (max-height: 520px)');
+// Strip mode (portrait phone): compact panels, leader actions in their own row. Landscape phones keep side columns.
+const LAND = matchMedia('(max-height: 520px) and (min-aspect-ratio: 4/5)');
+const strip = () => PHONE.matches && !LAND.matches;
 const unitCard = i => CARDS.units[i];
 const spellCard = i => CARDS.spells[i];
 const cardOf = ref => ref.kind === 1 ? unitCard(ref.index) : spellCard(ref.index);
@@ -703,6 +708,7 @@ function render() {
   next.disabled = S.phase === PH.GameOver || (net.on && S.active !== net.me) || aiTurn();
   $('btn-undo').disabled = !S.can_undo || net.on;
   renderNet();
+  $('mobacts').classList.add('hidden');                    // phone: leader actions strip, filled by renderPanel
   for (let p = 0; p < 2; p++) renderPanel(p);
   renderHand();
   draw();
@@ -740,7 +746,7 @@ function renderPanel(p) {
     <div class="stat"><span>AP</span><b>${act ? pl.ap : '–'}</b></div>
     ${pl.faction === F.Death ? `<div class="stat"><span>Кровь (всего)</span><b>${pl.blood_pool} (на Личе ${pl.lich_blood})</b></div>` : ''}
     ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}
-    <div class="section"><h4>Мана</h4>
+    <div class="section mana-sec"><h4>Мана</h4>
       <div class="mana">IM ${COLORS.map((c, i) => `<span class="pip im ${c}">${pl.im[i]}</span>`).join('')}</div>
       <div class="mana">PM ${COLORS.map((c, i) => `<span class="pip pm ${c}">${pl.pm[i]}</span>`).join('')}
         ${pl.pm_locked.some(Boolean) ? ' занято ' + COLORS.map((c, i) => pl.pm_locked[i] ? `<span class="pip pm ${c} lock">${pl.pm_locked[i]}</span>` : '').join('') : ''}
@@ -748,13 +754,21 @@ function renderPanel(p) {
     </div>
     <div class="section"><div class="stat"><span>Колода / рука / сброс</span><b>${pl.deck} / ${pl.hand.length} / <a href="#" data-discard="${p}">${pl.discard.length}</a></b></div>
       <div class="stat"><span>Юнитов на поле</span><b>${units}</b></div></div>`;
-  if (act && S.phase === PH.Leader && pl.leader_alive) html += `<div class="section"><h4>Действия Лидера</h4><div class="actions" id="acts${p}"></div></div>`;
+  const leaderActs = act && S.phase === PH.Leader && pl.leader_alive;
+  if (leaderActs && !strip()) html += `<div class="section"><h4>Действия Лидера</h4><div class="actions" id="acts${p}"></div></div>`;
   if (p !== S.active) html += `<div class="section"><h4>Рука (открытая)</h4><div class="mini" id="mini${p}"></div></div>`;
+  if (strip()) html += '<div class="more">▾</div>';
   el.innerHTML = html;
-  el.querySelector('[data-discard]').onclick = e => { e.preventDefault(); showDiscard(p); };
-  const acts = $('acts' + p);
-  if (acts) for (const [label, ok, fn] of leaderActions(p)) {
-    const b = document.createElement('button'); b.textContent = label; b.disabled = !ok || !fn; b.onclick = fn; acts.appendChild(b);
+  el.querySelector('[data-discard]').onclick = e => { e.preventDefault(); e.stopPropagation(); showDiscard(p); };
+  // Phone: the panel is a compact strip; a tap opens the whole panel over the board.
+  el.onclick = strip() ? e => { if (!e.target.closest('button')) el.classList.toggle('open'); } : null;
+  if (!strip()) el.classList.remove('open');
+  const acts = strip() ? (act ? $('mobacts') : null) : $('acts' + p);
+  if (acts && leaderActs) {
+    acts.innerHTML = ''; acts.classList.remove('hidden');
+    for (const [label, ok, fn] of leaderActions(p)) {
+      const b = document.createElement('button'); b.textContent = label; b.disabled = !ok || !fn; b.onclick = fn; acts.appendChild(b);
+    }
   }
   const mini = $('mini' + p);
   if (mini) pl.hand.forEach(r => {
@@ -1108,6 +1122,8 @@ $('btn-help').onclick = () => openModal('Как играть', b => { b.textCont
 $('prompt-cancel').onclick = () => setMode(null);
 $('modal-close').onclick = closeModal;
 window.addEventListener('resize', draw);
+PHONE.addEventListener('change', () => render());
+LAND.addEventListener('change', () => render());
 window.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeModal(); setMode(null); }
   if (e.target.closest?.('input, textarea')) return;

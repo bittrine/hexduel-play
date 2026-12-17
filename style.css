@@ -130,3 +130,93 @@ a.btn:hover { border-color: var(--accent); }
 #victory button { font-size: 18px; padding: 8px 18px; }
 @keyframes vfade { from { opacity: 0 } }
 @keyframes vpop { from { transform: scale(.4); opacity: 0 } }
+
+/* ---- phone layout: portrait, or a short landscape screen (same query as PHONE in game.js) ---- */
+#mobacts { display: flex; gap: 6px; overflow-x: auto; padding: 4px 6px; border-bottom: 1px solid var(--line); background: #1d1a24; }
+#mobacts button { flex: none; max-width: 190px; font-size: 12px; padding: 4px 8px; text-align: left; line-height: 1.2; }
+.panel .more { display: none; }
+@media (max-width: 760px), (max-aspect-ratio: 4/5), (max-height: 520px) {
+  html, body { font-size: 13px; }
+  #game { height: 100dvh; }
+  #topbar { flex-wrap: wrap; gap: 4px 6px; padding: 4px 6px; }
+  #topbar .spacer { display: none; }
+  #turninfo { font-size: 13px; }
+  #phases { font-size: 12px; } #phases span { padding: 1px 5px; }
+  #topbar button, #topbar a.btn { font-size: 12px; padding: 4px 7px; }
+  #btn-next { margin-left: auto; font-weight: 600; }
+  #btn-help { display: none; }
+  #prompt { flex-wrap: wrap; padding: 4px 6px; font-size: 12px; }
+  #prompt button { font-size: 12px; padding: 3px 7px; }
+
+  /* panels: compact strips above the board; a tap opens the full panel over the board */
+  #main { display: flex; flex-direction: column; }
+  #boardwrap { position: relative; flex: 1; min-height: 0; }
+  .panel { position: static; width: auto; max-height: none; overflow: hidden; padding: 4px 8px 2px; border-radius: 0;
+    border-width: 0 0 1px; font-size: 12px; cursor: pointer; }
+  .panel h2 { font-size: 14px; margin: 0 0 2px; }
+  .panel .section { display: none; margin-top: 2px; padding-top: 2px; border: 0; }
+  .panel .section.mana-sec { display: block; }
+  .panel .section h4 { display: none; }
+  .panel .stat { display: inline-flex; gap: 4px; margin-right: 10px; }
+  .panel .pip { min-width: 16px; height: 16px; font-size: 10px; padding: 0 3px; }
+  .panel .pip.pm::before { width: 13px; height: 13px; }
+  .panel .pip::before { width: 11px; height: 11px; }
+  .panel .more { display: block; position: absolute; right: 8px; margin-top: -18px; color: var(--dim); }
+  .panel.active { box-shadow: inset 3px 0 0 var(--accent); }
+  .panel.open { position: absolute; z-index: 5; left: 0; right: 0; max-height: 75%; overflow-y: auto; border-width: 0 0 2px;
+    border-color: var(--accent); background: #1f1c26f8; font-size: 13px; }
+  .panel.open .section { display: block; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
+  .panel.open .section h4 { display: block; }
+  .panel.open .stat { display: flex; margin-right: 0; }
+  .panel.open .more { transform: rotate(180deg); }
+  #panel0 { order: 0; } #panel1 { order: 1; } #boardwrap { order: 2; }
+  #zoombar button { width: 30px; height: 28px; font-size: 16px; }
+
+  /* bottom: hand on top, card text and log below */
+  #bottom { height: auto; display: flex; flex-direction: column; }
+  #hand { padding: 4px 6px; }
+  #hand .card { width: 74px; height: 110px; }
+  #hand .card .sub { display: none; }
+  #hand .card .name { font-size: 10px; }
+  #hand .card .art.spell { font-size: 28px; padding-bottom: 24px; }
+  #side { grid-template-rows: none; grid-template-columns: 3fr 2fr; height: 86px; border-left: 0; border-top: 1px solid var(--line); }
+  #detail { border-bottom: 0; border-right: 1px solid var(--line); font-size: 12px; padding: 4px 6px; }
+  #detail h3 { font-size: 13px; }
+  #log { font-size: 11px; padding: 4px 6px; }
+
+  /* draft screen */
+  #draft { padding: 8px 10px; }
+  #draft h1 { font-size: 20px; margin: 4px 0; }
+  .draft-sides { grid-template-columns: 1fr; gap: 6px; }
+  .draft-main { grid-template-columns: 1fr; }
+  #draft-detail { position: static; min-height: 0; }
+  #draft-pool .card { width: 96px; height: 144px; }
+
+  #victory .vbox { padding: 18px 16px; }
+  #victory .vcrown { font-size: 44px; }
+  #victory p { font-size: 15px; }
+  #victory button { font-size: 15px; padding: 6px 12px; }
+}
+/* short landscape phone: panels become side columns, the board sits between them */
+@media (max-height: 520px) and (min-aspect-ratio: 4/5) {
+  #main { display: grid; grid-template-columns: minmax(150px, 22%) 1fr minmax(150px, 22%); }
+  #panel0 { grid-column: 1; } #boardwrap { grid-column: 2; grid-row: 1; } #panel1 { grid-column: 3; grid-row: 1; }
+  .panel { overflow-y: auto; border-width: 0 1px; }
+  .panel .stat { display: flex; margin-right: 0; }
+  .panel.open { position: static; max-height: none; }
+  #bottom { flex-direction: row; }
+  #hand { flex: 1; }
+  #side { width: 38%; height: auto; max-height: 122px; }
+  #log { display: none; }
+  #side { grid-template-columns: 1fr; }
+  #hand .card { width: 58px; height: 84px; }
+  #hand .card .name { display: none; }
+  #mobacts { padding: 2px 6px; }
+  #mobacts button { font-size: 11px; padding: 2px 6px; }
+  #topbar { flex-wrap: nowrap; overflow-x: auto; }
+  .panel .more { display: none; }
+  .panel { cursor: default; }
+  .panel .section { display: block; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 3px; }
+  .panel .section h4 { display: block; font-size: 10px; }
+  .panel .actions button { font-size: 11px; padding: 3px 6px; }
+}
