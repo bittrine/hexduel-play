@@ -636,6 +636,9 @@ function hexDist(a, b) {
 }
 
 // ---- Leader actions (panel buttons) ----
+// Icon and one-word caption per Leader action (by the start of its label); the full label is the tooltip / detail text.
+const ACT_ICON = [['Добыть', '⛏', 'Добыть'], ['Ритуал', '🔮', 'Ритуал'], ['Алхимия:', '⚗️', 'Алхимия'], ['Открыть', '🔓', 'Откр. PM'], ['Переместить', '👣', 'Шаг'], ['Древоходец', '🌳', 'Древоход'], ['Разрастание', '🌱', 'Рост'], ['Благословение', '✚', 'Благосл.'], ['Освящение', '☀️', 'Освящ.'], ['Опаление', '🔥', 'Опаление'], ['Поднять', '🧟', 'Поднять'], ['Кровопускание', '🩸', 'Кровь'], ['Осквернение', '☠️', 'Скверна'], ['Казнь:', '🪓', 'Казнь']];
+const actIcon = label => ACT_ICON.find(([k]) => label.startsWith(k)) ?? [null, '•', label.split(' ')[0]];
 function leaderActions(p) {
   const pl = S.players[p];
   const acts = [];
@@ -767,7 +770,13 @@ function renderPanel(p) {
   if (acts && leaderActs) {
     acts.innerHTML = ''; acts.classList.remove('hidden');
     for (const [label, ok, fn] of leaderActions(p)) {
-      const b = document.createElement('button'); b.textContent = label; b.disabled = !ok || !fn; b.onclick = fn; acts.appendChild(b);
+      const [, icon, short] = actIcon(label);
+      const b = document.createElement('button'); b.className = 'act-ic' + (ok && fn ? '' : ' off'); b.title = label;
+      b.innerHTML = `<span class="ic">${icon}</span><span class="cap">${esc(short)}</span>`;
+      b.onmouseenter = () => { $('detail').innerHTML = `<h3>${icon} ${esc(label)}</h3>`; };
+      // Unavailable actions stay tappable and say what they are, since a phone has no hover tooltip.
+      b.onclick = ok && fn ? fn : () => toast(label + ' — сейчас недоступно');
+      acts.appendChild(b);
     }
   }
   const mini = $('mini' + p);
