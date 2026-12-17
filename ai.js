@@ -1,0 +1,158 @@
+// Computer player: a per-phase state machine that picks each command greedily.
+//
+// Every candidate command is tried on a copy of the game in the wasm core (hd_score), which also scores the
+// position that results (material, threats, pull towards the enemy city). The AI knows no card by name:
+// a spell is worth casting when some target makes the position better by more than the card in hand is worth.
+//
+// States per turn:  Leader: summon → spell → unlock PM (→ back to summon) → ability → economy → end
+//                   Movement: unit actives → move each unit once → end
+//                   Combat: unit actives → best attack while one helps → end
+
+const INT_MIN = -2147483648;
+const MAX_STEPS = 40;                  // commands per phase, a guard against loops
+const GAIN = 15;                       // minimum improvement for a spell or an ability (1.5 material)
+const HAND_INDEX_SPELLS = new Set(['death.unholy_reanimation', 'neutral.salvage', 'nature.call_of_the_wild']);
+const CELLS = 37;
+
+export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
+  const score = c => M._hd_score(...cmdArgs(c));
+  const now = () => M._hd_eval();
+  let phaseKey = '', st = '', steps = 0, done = new Set();
+
+  // All target forms a spell or ability may take.
+  function targets(S, base) {
+    const out = [];
+    S.units.forEach((u, i) => { if (u.alive) out.push({ ...base, target: TG.Unit, tid: i }); });
+    for (let p = 0; p < 2; p++) {
+      if (S.players[p].leader_alive) out.push({ ...base, target: TG.Leader, tid: p });
+      out.push({ ...base, target: TG.City, tid: p });
+    }
+    for (let c = 0; c < CELLS; c++) out.push({ ...base, target: TG.Ground, tid: c }, { ...base, cell: c });
+    return out;
+  }
+  function best(cands, minGain) {
+    const base = now();
+    let bc = null, bs = -Infinity;
+    for (const c of cands) {
+      const s = score(c);
+      if (s !== INT_MIN && s > bs) { bs = s; bc = c; }
+    }
+    return bc && bs - base >= minGain ? bc : null;
+  }
+
+  function summon(S) {
+    const pl = S.players[S.active], cands = [];
+    pl.hand.forEach((r, h) => { if (r.kind === 1) for (let c = 0; c < CELLS; c++) cands.push({ type: T.Summon, a: h, cell: c }); });
+    return best(cands, -Infinity);
+  }
+  function spell(S) {
+    const pl = S.players[S.active], cands = [];
+    pl.hand.forEach((r, h) => {
+      if (r.kind !== 2) return;
+      const id = cards.spells[r.index].id;
+      for (const b of [0, 1, 2, 3]) {
+        const base = { type: T.CastSpell, a: h, b };
+        if (b === 0) cands.push(base);
+        if (HAND_INDEX_SPELLS.has(id)) {
+          const n = Math.max(pl.hand.length, pl.discard.length);
+          for (let x = 0; x < n; x++) {
+            const e = [x, NONE, NONE, NONE];
+            cands.push({ ...base, extra: e });
+            for (let c = 0; c < CELLS; c++) cands.push({ ...base, cell: c, extra: e });
+          }
+        } else {
+          if (b < 2) cands.push(...targets(S, base));
+          if (b === 0) for (let c = 0; c < CELLS; c++) cands.push({ ...base, extra: [c, NONE, NONE, NONE] });
+        }
+      }
+    });
+    return best(cands, GAIN);
+  }
+  function leaderAbility(S) {
+    const cands = [];
+    for (let a = 0; a <= 8; a++) for (const b of [0, 1]) {
+      const base = { type: T.LeaderAbility, a, b };
+      cands.push(base, ...targets(S, base));
+    }
+    S.units.forEach((u, i) => {                     // Execute names the Reaper as `unit`
+      if (u.alive && u.owner === S.active)
+        S.units.forEach((v, j) => { if (v.alive && v.owner !== S.active) cands.push({ type: T.LeaderAbility, a: 4, unit: i, target: TG.Unit, tid: j }); });
+    });
+    return best(cands, GAIN);
+  }
+  function unitAbility(S) {
+    const cands = [];
+    S.units.forEach((u, i) => {
+      if (!u.alive || u.owner !== S.active || u.elemental) return;
+      const base = { type: T.UnitAbility, unit: i };
+      cands.push(base, ...targets(S, base));
+    });
+    return best(cands, GAIN);
+  }
+  // Open PM to pay IM when a card in hand needs it, then go back to summoning.
+  function unlock(S) {
+    const pl = S.players[S.active];
+    if (pl.unlocked_pm || pl.ap < 2 || pl.pm.reduce((x, y) => x + y, 0) < 1 || done.has('unlock')) return null;
+    done.add('unlock');
+    if (M._hd_try(...cmdArgs({ type: T.UnlockPm })) !== 0) return null;
+    st = -1;                                         // next(): back to the first state
+    return { type: T.UnlockPm };
+  }
+  // Spare AP: step the Leader onto a better tile (a source to mine), then mine.
+  function economy(S) {
+    const pl = S.players[S.active];
+    if (pl.ap < 1) return null;
+    const tile = S.board[pl.leader_cell];
+    if (!tile?.source && pl.ap >= 2 && !done.has('walk')) {
+      done.add('walk');
+      const cands = [];
+      for (let c = 0; c < CELLS; c++) cands.push({ type: T.LeaderMove, cell: c });
+      const c = best(cands, 1);
+      if (c) return c;
+    }
+    if (S.board[pl.leader_cell]?.colors && !done.has('mine')) { done.add('mine'); return { type: T.Mine, a: NONE }; }
+    return null;
+  }
+  function move(S) {
+    for (let i = 0; i < S.units.length; i++) {
+      const u = S.units[i];
+      if (!u.alive || u.owner !== S.active || done.has('m' + i)) continue;
+      done.add('m' + i);
+      const cands = [];
+      for (let c = 0; c < CELLS; c++) cands.push({ type: T.MoveUnit, unit: i, cell: c });
+      const c = best(cands, 1);
+      if (c) return c;
+    }
+    return null;
+  }
+  function attack(S) {
+    const cands = [];
+    S.units.forEach((u, i) => {
+      if (!u.alive || u.owner !== S.active || u.tapped) return;
+      for (const c of targets(S, { type: T.Attack, unit: i })) if (c.cell === undefined && c.target !== TG.Ground) cands.push(c);
+    });
+    return best(cands, 1);
+  }
+
+  const MACHINE = {
+    0: [['summon', summon], ['spell', spell], ['unlock', unlock], ['ability', leaderAbility], ['unit', unitAbility], ['economy', economy]],
+    1: [['unit', unitAbility], ['move', move]],
+    2: [['unit', unitAbility], ['attack', attack]],
+  };
+
+  // The next command for the active player, or EndPhase when the phase has nothing left that helps.
+  function next() {
+    const S = state();
+    const key = `${S.turn}/${S.phase}`;
+    if (key !== phaseKey) { phaseKey = key; st = 0; steps = 0; done = new Set(); }
+    const states = MACHINE[S.phase] ?? [];
+    if (++steps > MAX_STEPS) return { type: T.EndPhase };
+    while (st < states.length) {
+      const c = states[st][1](S);
+      if (c) { if (st < 0) st = 0; return c; }
+      st++;                                          // nothing more from this state: go to the next
+    }
+    return { type: T.EndPhase };
+  }
+  return { next, state: () => (MACHINE[state().phase] ?? [])[st]?.[0] ?? 'end' };
+}

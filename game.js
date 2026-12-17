@@ -2,6 +2,7 @@
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
 import createHexduel from './hexduel.js';
+import { makeAI } from './ai.js';
 
 const M = await createHexduel();
 const CARDS = await (await fetch('cards.json')).json();
@@ -197,10 +198,13 @@ function payPicker(c, gc) {
   });
 }
 
-function doCmd(c) {
+// opt.ai: issued by the computer player (no pay picker, allowed on its turn).
+function doCmd(c, opt = {}) {
   if (net.on && S.active !== net.me) { toast('Сейчас ход соперника'); return false; }
-  const gc = genericChoice(c);
+  if (!opt.ai && aiTurn()) { toast('Сейчас ходит компьютер'); return false; }
+  const gc = !opt.ai && genericChoice(c);
   if (gc) { payPicker(c, gc); return true; }
+  if (opt.ai) c = { ...c, ai: true };
   const e = M._hd_apply(...cmdArgs(c));
   if (e !== 0) { toast('Нельзя: ' + ERR[e]); return false; }
   save.log.push(c); persist();
@@ -210,6 +214,22 @@ function doCmd(c) {
   setMode(null);
   if (net.on) netSend({ t: 'cmd', c, n: save.log.length, h: stateHash() });
   return true;
+}
+
+// ---- computer player ----
+const AI = makeAI({ M, cmdArgs, state: () => S, cards: CARDS, T, TG, NONE });
+const AI_DELAY = 350;                    // ms between its commands, so a human can follow
+let aiTimer = 0;
+const aiTurn = () => !net.on && !!save?.ai?.[S?.active] && S.phase !== PH.GameOver;
+function aiSchedule() {
+  clearTimeout(aiTimer);
+  if (!S || !aiTurn()) return;
+  aiTimer = setTimeout(() => {
+    if (!aiTurn()) return;
+    const c = AI.next();
+    if (!doCmd(c, { ai: true }) && c.type !== T.EndPhase) doCmd({ type: T.EndPhase }, { ai: true });
+    render();
+  }, window.hexduel?.aiDelay ?? AI_DELAY);
 }
 
 function startGame(s) {
@@ -658,16 +678,17 @@ function render() {
   const a = S.active;
   $('turninfo').innerHTML = S.phase === PH.GameOver
     ? `<b>Победа: <span class="p${S.winner}">${PNAME[S.winner]}</span></b>`
-    : `Ход ${S.turn} · <b class="p${a}">${PNAME[a]}</b>`;
+    : `Ход ${S.turn} · <b class="p${a}">${PNAME[a]}</b>` + (aiTurn() ? ' <span class="spin"></span> компьютер думает' : '');
   $('phases').innerHTML = PHASE_RU.map((n, i) => `<span class="${i === S.phase ? 'on' : ''}">${n}</span>`).join('→');
   const next = $('btn-next');
   next.textContent = ['К движению ▶', 'К бою ▶', 'Закончить ход ▶', '—'][S.phase];
-  next.disabled = S.phase === PH.GameOver || (net.on && S.active !== net.me);
+  next.disabled = S.phase === PH.GameOver || (net.on && S.active !== net.me) || aiTurn();
   $('btn-undo').disabled = !S.can_undo || net.on;
   renderNet();
   for (let p = 0; p < 2; p++) renderPanel(p);
   renderHand();
   draw();
+  aiSchedule();
 }
 
 function renderPanel(p) {
@@ -900,8 +921,22 @@ function draft(resume) {
       setFactions(f); $('fac0').value = f[0]; $('fac1').value = f[1]; render();
     };
   }
+  const ai = [...(resume?.ai ?? [false, false])];
+  for (let p = 0; p < 2; p++) {
+    const box = $('ai' + p);
+    box.checked = ai[p];
+    box.onchange = () => { ai[p] = box.checked; render(); };
+    box.parentElement.classList.remove('hidden');
+  }
+  let aiPickTimer = 0;
   const render = () => {
     const turn = picks.length;
+    clearTimeout(aiPickTimer);
+    if (turn < DRAFT_ORDER.length && ai[DRAFT_ORDER[turn]])     // the computer drafts by a fixed priority
+      aiPickTimer = setTimeout(() => {
+        const k = AI_DRAFT.map(id => NEUTRALS.indexOf(id)).find(k => !picks.includes(k));
+        picks.push(k); if (picks.length === DRAFT_ORDER.length) finish(); else render();
+      }, 400);
     $('draft-status').innerHTML = turn < DRAFT_ORDER.length
       ? `Драфт нейтральных заклинаний, пик ${turn + 1}/8: выбирает <b class="p${DRAFT_ORDER[turn]}">${PNAME[DRAFT_ORDER[turn]]}</b>`
       : 'Драфт завершён';
@@ -915,6 +950,7 @@ function draft(resume) {
       const el = cardEl(spellRef(k));
       if (k === preview) el.classList.add('sel');
       el.onclick = () => {
+        if (ai[DRAFT_ORDER[picks.length]]) return;
         if (lastPointer !== 'mouse' && preview !== k) { preview = k; render(); return; }   // touch: 1st tap reads
         preview = -1;
         picks.push(k); if (picks.length === DRAFT_ORDER.length) finish(); else render();
@@ -926,7 +962,8 @@ function draft(resume) {
     const n = [0, 0];
     picks.forEach((k, i) => { n[DRAFT_ORDER[i]] |= 1 << k; });
     const r = new Uint32Array(2); crypto.getRandomValues(r);
-    startGame({ seed: r[0] + r[1] % 2 ** 20 * 2 ** 32, n, f: [...FAC], log: [] });
+    clearTimeout(aiPickTimer);
+    startGame({ seed: r[0] + r[1] % 2 ** 20 * 2 ** 32, n, f: [...FAC], ai: [...ai], log: [] });
   };
   $('draft-random').onclick = () => {
     const ks = NEUTRALS.map((_, k) => k).sort(() => Math.random() - 0.5);
@@ -939,6 +976,8 @@ function draft(resume) {
   show('draft');
   render();
 }
+const AI_DRAFT = ['neutral.summon_elemental', 'neutral.mana_surge', 'neutral.emergency_provisions', 'neutral.dispel',
+  'neutral.spell_shield', 'neutral.salvage', 'neutral.arcane_focus', 'neutral.crystallize', 'neutral.scry', 'neutral.mana_conversion'];
 const spellRef = k => ({ kind: 2, index: CARDS.spells.findIndex(s => s.id === NEUTRALS[k]), copy: 0 });
 
 // ---- wiring ----
@@ -1023,12 +1062,14 @@ window.addEventListener('keydown', e => {
 });
 function undo() {
   if (net.on) return;
-  if (!M._hd_undo()) return;
+  // Against the computer: take back its commands and the last one of the human.
+  while (save.log.length && save.log[save.log.length - 1].ai) { if (!M._hd_undo()) break; save.log.pop(); }
+  if (!M._hd_undo()) { persist(); refresh(); setMode(null); return; }
   save.log.pop(); persist(); refresh(); setMode(null);
   logEl.appendChild(Object.assign(document.createElement('div'), { textContent: '(отменено)' }));
 }
 
-const HELP = `Хотсит: оба игрока за одним экраном, руки открыты.
+const HELP = `Хотсит: оба игрока за одним экраном, руки открыты. Галочка «компьютер» на экране драфта отдаёт сторону ИИ (жадный: пробует все допустимые команды в ядре и берёт ту, после которой позиция оценивается лучше). Отмена против компьютера откатывает и его ходы до вашего последнего действия.
 Фракции (Огонь, Смерть, Природа, Свет) выбираются на экране драфта.
 По сети: «Играть по сети» на экране драфта создаёт комнату с выбранными фракциями; вы — игрок 1, соперник — игрок 2. Отправьте ему ссылку из зелёной полосы. Нейтральные раздаются случайно. В зелёной полосе видно, что сейчас делает соперник; состояние сверяется каждые 3 секунды. Перезагрузка страницы у любого из игроков продолжает ту же партию. Отмена хода по сети выключена.
 
@@ -1043,7 +1084,7 @@ const HELP = `Хотсит: оба игрока за одним экраном, 
 Ctrl+Z — отменить последнее действие. Игра сохраняется в браузере.`;
 
 // debugging / automated checks
-window.hexduel = { state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd, genericChoice, payPicker, cmdArgs };
+window.hexduel = { ai: AI, score: c => M._hd_score(...cmdArgs(c)), evalNow: () => M._hd_eval(), dist: (a, b) => hexDist(a, b), state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd, genericChoice, payPicker, cmdArgs };
 
 
 
@@ -1234,6 +1275,7 @@ function lobbyPick(k, who) {                            // host: apply a draft p
 function renderLobby() {
   show('draft');
   for (const id of ['draft-random', 'draft-online', 'draft-continue']) $(id).classList.add('hidden');
+  for (let p = 0; p < 2; p++) $('ai' + p).parentElement.classList.add('hidden');
   const L = lobby, me = net.me, peer = net.conn?.open;
   const spin = t => `<span class="spin"></span> ${t}`;
   const copy = net.host ? ` <button id="lobby-copy">Скопировать ссылку для соперника</button>` : '';

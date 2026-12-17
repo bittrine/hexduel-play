@@ -116,3 +116,4 @@ select.fac { font: inherit; font-size: 15px; background: #222; color: inherit; b
 .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #9fd8b0; border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
 #netbar .act { color: #cfe9d6; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.aibox { font-size: 13px; font-weight: normal; color: var(--fg, #ddd); margin-left: 6px; }
