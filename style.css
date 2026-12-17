@@ -88,6 +88,15 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 .pip.R { background: var(--R); color: #fff; } .pip.G { background: var(--G); color: #fff; }
 .pip.any { background: #777; color: #fff; } .pip.hp { background: #8b1d2c; color: #fff; }
 .pip.lock { outline: 1px dashed #fff8; }
+/* Mana symbols: IM = silhouette tinted with the pip's text colour, PM = coloured medallion. */
+.pip.B::before, .pip.W::before, .pip.R::before, .pip.G::before { content: ''; width: 13px; height: 13px; margin-right: 2px;
+  background: currentColor; -webkit-mask: var(--sym) center / contain no-repeat; mask: var(--sym) center / contain no-repeat; }
+.pip.B { --sym: url(mana/im_b.png); } .pip.W { --sym: url(mana/im_w.png); }
+.pip.R { --sym: url(mana/im_r.png); } .pip.G { --sym: url(mana/im_g.png); }
+.pip.pm { padding-left: 1px; }
+.pip.pm::before { width: 16px; height: 16px; background: var(--sym) center / contain no-repeat; -webkit-mask: none; mask: none; }
+.pip.pm.B { --sym: url(mana/pm_b.png); } .pip.pm.W { --sym: url(mana/pm_w.png); }
+.pip.pm.R { --sym: url(mana/pm_r.png); } .pip.pm.G { --sym: url(mana/pm_g.png); }
 .mana { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 
 #modal { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; z-index: 10; }

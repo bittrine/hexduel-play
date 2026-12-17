@@ -214,7 +214,7 @@ function pips(cost, cls = '') {
     `<span class="pip ${k === 'any' ? 'any' : k} ${cls}">${v}</span>`).join('');
 }
 function costHtml(c) {
-  return pips(c.im) + pips(c.pm ?? c.pm_lock, 'lock') + (c.hp ? `<span class="pip hp">${c.hp}♥</span>` : '');
+  return pips(c.im) + pips(c.pm ?? c.pm_lock, 'pm lock') + (c.hp ? `<span class="pip hp">${c.hp}♥</span>` : '');
 }
 
 // ---- cards (DOM) ----
@@ -576,9 +576,9 @@ function renderPanel(p) {
     ${p === 1 ? `<div class="stat"><span>Кровь (всего)</span><b>${pl.blood_pool} (на Личе ${pl.lich_blood})</b></div>` : ''}
     ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}
     <div class="section"><h4>Мана</h4>
-      <div class="mana">IM ${COLORS.map((c, i) => `<span class="pip ${c}">${pl.im[i]}</span>`).join('')}</div>
-      <div class="mana">PM ${COLORS.map((c, i) => `<span class="pip ${c}">${pl.pm[i]}</span>`).join('')}
-        ${pl.pm_locked.some(Boolean) ? ' занято ' + COLORS.map((c, i) => pl.pm_locked[i] ? `<span class="pip ${c} lock">${pl.pm_locked[i]}</span>` : '').join('') : ''}
+      <div class="mana">IM ${COLORS.map((c, i) => `<span class="pip im ${c}">${pl.im[i]}</span>`).join('')}</div>
+      <div class="mana">PM ${COLORS.map((c, i) => `<span class="pip pm ${c}">${pl.pm[i]}</span>`).join('')}
+        ${pl.pm_locked.some(Boolean) ? ' занято ' + COLORS.map((c, i) => pl.pm_locked[i] ? `<span class="pip pm ${c} lock">${pl.pm_locked[i]}</span>` : '').join('') : ''}
         ${pl.unlocked_pm ? ' (открыта)' : ''}</div>
     </div>
     <div class="section"><div class="stat"><span>Колода / рука / сброс</span><b>${pl.deck} / ${pl.hand.length} / <a href="#" data-discard="${p}">${pl.discard.length}</a></b></div>
