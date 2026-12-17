@@ -845,7 +845,7 @@ function draw() {
   if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  view.base = Math.min(w / 12.4, h / 11.15);
+  view.base = Math.min(w / 13.6, h / 11.15);   // width leaves room for the city HP badges
   view.size = view.base * view.zoom;
   clampPan(w, h);
   view.ox = w / 2 + view.px; view.oy = h / 2 + view.py;
@@ -916,12 +916,14 @@ function draw() {
   // Back to front, so a standing figure overlaps the ones behind it, not the other way round.
   pieces.sort((a, b) => a[1] - b[1]).forEach(([x, y, r, it]) => drawToken(x, y, r, it, hl));
   // city HP badges on top of the figures standing in the city
-  for (const [x, y, p] of cityBadges) {
-    const hpTxt = `♜ ${S.players[p].city_hp}`, fs = Math.max(10, s * 0.26);
+  for (const [x, y, p] of cityBadges) {               // HP badge on the city's outer side, outside the board
+    const fs = Math.max(10, s * 0.26), dir = x < view.ox ? -1 : 1, hp = String(S.players[p].city_hp);
     ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const bw = ctx.measureText(hpTxt).width + fs * 0.6, by = y - s * 0.72;
-    ctx.fillStyle = '#000d'; ctx.beginPath(); ctx.roundRect(x - bw / 2, by - fs * 0.62, bw, fs * 1.24, fs * 0.3); ctx.fill();
-    ctx.fillStyle = PCOL[p]; ctx.fillText(hpTxt, x, by);
+    const bw = Math.max(fs * 1.5, ctx.measureText(hp).width + fs * 0.5), bh = fs * 2.5;
+    const bx = x + dir * (s * Math.sqrt(3) / 2 + bw / 2 + s * 0.06);
+    ctx.fillStyle = '#000d'; ctx.beginPath(); ctx.roundRect(bx - bw / 2, y - bh / 2, bw, bh, fs * 0.35); ctx.fill();
+    ctx.lineWidth = 1.5; ctx.strokeStyle = PCOL[p]; ctx.stroke();
+    ctx.fillStyle = PCOL[p]; ctx.fillText('♜', bx, y - fs * 0.55); ctx.fillText(hp, bx, y + fs * 0.6);
   }
   const bc = fxBase.getContext('2d');                     // board image for effect-only frames
   if (fxBase.width !== canvas.width || fxBase.height !== canvas.height) { fxBase.width = canvas.width; fxBase.height = canvas.height; }
@@ -1152,7 +1154,7 @@ const spellRef = k => ({ kind: 2, index: CARDS.spells.findIndex(s => s.id === NE
 // ---- zoom & pan: wheel / pinch zoom around the pointer, drag to pan ----
 const ZMIN = 1, ZMAX = 4;
 function clampPan(w, h) {
-  const mx = Math.max(0, view.base * view.zoom * 6.2 - w / 2 + view.base);
+  const mx = Math.max(0, view.base * view.zoom * 6.8 - w / 2 + view.base);
   const my = Math.max(0, view.base * view.zoom * 5.6 - h / 2 + view.base);
   if (view.zoom <= ZMIN) { view.px = 0; view.py = 0; return; }
   view.px = Math.max(-mx, Math.min(mx, view.px)); view.py = Math.max(-my, Math.min(my, view.py));
