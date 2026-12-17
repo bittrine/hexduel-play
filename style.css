@@ -119,3 +119,14 @@ select.fac { font: inherit; font-size: 15px; background: #222; color: inherit; b
 .aibox { font-size: 13px; font-weight: normal; color: var(--fg, #ddd); margin-left: 6px; }
 a.btn { display: inline-flex; align-items: center; background: #2c2835; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; font-size: 14px; }
 a.btn:hover { border-color: var(--accent); }
+
+#victory { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: radial-gradient(circle, #000a 0%, #000e 70%); animation: vfade .5s ease-out; }
+#victory .vbox { text-align: center; padding: 28px 40px 24px; border: 2px solid var(--vc, var(--accent)); border-radius: 16px; background: #17141ccc;
+  box-shadow: 0 0 60px var(--vc, var(--accent)); animation: vpop .6s cubic-bezier(.2, 1.6, .4, 1); max-width: 92vw; }
+#victory .vcrown { font-size: 64px; line-height: 1; color: var(--vc, var(--accent)); }
+#victory h2 { font-size: clamp(40px, 9vw, 88px); margin: 6px 0 4px; letter-spacing: .06em; color: var(--vc, var(--accent)); text-shadow: 0 0 24px var(--vc, var(--accent)); }
+#victory p { font-size: 20px; margin: 0 0 18px; }
+#victory .row { display: flex; gap: 10px; justify-content: center; }
+#victory button { font-size: 18px; padding: 8px 18px; }
+@keyframes vfade { from { opacity: 0 } }
+@keyframes vpop { from { transform: scale(.4); opacity: 0 } }

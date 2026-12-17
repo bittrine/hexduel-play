@@ -688,7 +688,27 @@ function render() {
   for (let p = 0; p < 2; p++) renderPanel(p);
   renderHand();
   draw();
+  renderVictory();
   aiSchedule();
+}
+
+// Game over: a big banner over the board (once per game; "Посмотреть поле" hides it).
+let victoryShown = false;
+function renderVictory() {
+  const el = $('victory');
+  if (S.phase !== PH.GameOver) { el.classList.add('hidden'); victoryShown = false; return; }
+  if (victoryShown) return;
+  victoryShown = true;
+  const w = S.winner, l = w ^ 1;
+  const why = S.players[l].city_hp <= 0 ? `Город (${PNAME[l]}) разрушен`
+    : `${LEADER[l]} (${PNAME[l]}) не вернулся за ${3} хода`;
+  let title = 'ПОБЕДА!', sub = `<b class="p${w}">${PNAME[w]} — ${LEADER[w]}</b> побеждает. ${why}.`;
+  if (net.on) title = w === net.me ? 'ПОБЕДА!' : 'ПОРАЖЕНИЕ';
+  else if (save?.ai?.[w] && !save?.ai?.[l]) title = 'ПОРАЖЕНИЕ';
+  el.style.setProperty('--vc', title === 'ПОРАЖЕНИЕ' ? '#c33' : getComputedStyle(document.documentElement).getPropertyValue('--p' + w));
+  $('v-title').textContent = title;
+  $('v-sub').innerHTML = sub;
+  el.classList.remove('hidden');
 }
 
 function renderPanel(p) {
@@ -1046,8 +1066,10 @@ $('btn-next').onclick = () => doCmd({ type: T.EndPhase });
 $('btn-undo').onclick = undo;
 $('btn-new').onclick = () => {
   if (net.on) { if (confirm('Выйти из сетевой игры?')) location.href = location.pathname; return; }
-  if (confirm('Начать новую игру? Текущая будет потеряна.')) { localStorage.removeItem('hexduel.save'); draft(null); }
+  if (S?.phase === PH.GameOver || confirm('Начать новую игру? Текущая будет потеряна.')) { localStorage.removeItem('hexduel.save'); draft(null); }
 };
+$('v-board').onclick = () => $('victory').classList.add('hidden');
+$('v-new').onclick = () => { $('victory').classList.add('hidden'); $('btn-new').click(); };
 $('btn-help').onclick = () => openModal('Как играть', b => { b.textContent = HELP; });
 $('prompt-cancel').onclick = () => setMode(null);
 $('modal-close').onclick = closeModal;
