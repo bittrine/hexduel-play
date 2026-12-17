@@ -35,7 +35,7 @@ const TILE_HAVE = new Set(['b', 'w', 'r', 'g', 'bw', 'br', 'bg', 'wr', 'rg', 'wg
 // Keep a halving pyramid per tile and draw from the smallest level at least as big as the target.
 const tilePyr = new Map();
 // Extra art variants per tile set (<key>2.webp, ...); a cell always shows the same one.
-const TILE_VARIANTS = { g: 2 };
+const TILE_VARIANTS = { g: 2, b: 2 };
 function tileImg(mask, px, cell = 0) {
   let k = TILE_KEYS[mask];
   if (!TILE_HAVE.has(k)) return null;
