@@ -3,6 +3,7 @@
 // which clicks would be legal.
 import createHexduel from './hexduel.js';
 import { makeAI } from './ai.js';
+import { makeSFX, makeFX } from './fx.js';
 
 const M = await createHexduel();
 const CARDS = await (await fetch('cards.json')).json();
@@ -210,7 +211,9 @@ function doCmd(c, opt = {}) {
   save.log.push(c); persist();
   const before = S;
   refresh();
-  logEvents(events(), before);
+  const evs = events();
+  logEvents(evs, before);
+  fx.play(evs, before, S, spellId);
   setMode(null);
   if (net.on) netSend({ t: 'cmd', c, n: save.log.length, h: stateHash() });
   return true;
@@ -229,7 +232,7 @@ function aiSchedule() {
     const c = AI.next();
     if (!doCmd(c, { ai: true }) && c.type !== T.EndPhase) doCmd({ type: T.EndPhase }, { ai: true });
     render();
-  }, window.hexduel?.aiDelay ?? AI_DELAY);
+  }, window.hexduel?.aiDelay ?? Math.max(AI_DELAY, fx.busy() - 250));   // let effects play out
 }
 
 function startGame(s) {
@@ -238,6 +241,7 @@ function startGame(s) {
   M._hd_new(s.seed >>> 0, Math.floor(s.seed / 2 ** 32) >>> 0, s.n[0], s.n[1], FAC[0], FAC[1]);
   refresh();
   logEl.innerHTML = '';
+  fx.clear();
   logEvents(events(), S);
   for (const c of s.log) {
     if (M._hd_apply(...cmdArgs(c)) !== 0) { console.warn('replay stopped', c); break; }
@@ -369,6 +373,20 @@ function cellAt(px, py) {
 
 // ---- interaction modes ----
 // mode: { prompt, cands: Map<key, cmd>, onPick(key, cmd), opts: [[label, fn, on]], done: fn, selected: key }
+// ---- effects and sound (cosmetic only) ----
+const sfx = makeSFX();
+const spellId = v => CARDS.spells[v]?.id;
+function fxPos(t) {
+  const k = t.unit !== undefined ? keyOf('u', t.unit) : t.leader !== undefined ? keyOf('l', t.leader) : null;
+  const tok = k && tokens.find(o => o.key === k);
+  if (tok) return [tok.x, tok.y];
+  if (t.city !== undefined) { const c = S.board.findIndex(b => b.kind === 2 && b.owner === t.city); return c >= 0 ? centre(c) : null; }
+  return t.cell !== undefined && t.cell !== NONE ? centre(t.cell) : null;
+}
+const fxBase = document.createElement('canvas');
+const fx = makeFX({ posOf: fxPos, size: () => view.size, redraw: () => fxFrame(), sfx });
+function renderSound() { $('btn-sound').textContent = sfx.on ? '🔊' : '🔇'; }
+
 let mode = null;
 let tokens = [];         // hit areas drawn last frame: {key, x, y, r}
 const keyOf = (t, id) => t + id;
@@ -709,6 +727,7 @@ function renderVictory() {
   $('v-title').textContent = title;
   $('v-sub').innerHTML = sub;
   el.classList.remove('hidden');
+  if (fx.busy() > 0) sfx.play(title === 'ПОРАЖЕНИЕ' ? 'defeat' : 'fanfare', 0.8);   // only when it ended just now, not on reload
 }
 
 function renderPanel(p) {
@@ -849,6 +868,19 @@ function draw() {
       drawToken(x + ring * Math.cos(a), y + ring * Math.sin(a) + (n === 1 ? s * 0.08 : 0), r, it, hl);
     });
   }
+  const bc = fxBase.getContext('2d');                     // board image for effect-only frames
+  if (fxBase.width !== canvas.width || fxBase.height !== canvas.height) { fxBase.width = canvas.width; fxBase.height = canvas.height; }
+  else bc.clearRect(0, 0, fxBase.width, fxBase.height);
+  bc.drawImage(canvas, 0, 0);
+  fx.paint(ctx);
+}
+// Effect frames repaint the cached board and the effects on top, not the whole board.
+function fxFrame() {
+  if (fxBase.width !== canvas.width || fxBase.height !== canvas.height) return draw();
+  const dpr = window.devicePixelRatio || 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(fxBase, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fx.paint(ctx);
 }
 
 function drawToken(x, y, r, it, hl) {
@@ -1070,6 +1102,8 @@ $('btn-new').onclick = () => {
 };
 $('v-board').onclick = () => $('victory').classList.add('hidden');
 $('v-new').onclick = () => { $('victory').classList.add('hidden'); $('btn-new').click(); };
+$('btn-sound').onclick = () => { sfx.on = !sfx.on; renderSound(); if (sfx.on) setTimeout(() => sfx.play('coin'), 50); };
+renderSound();
 $('btn-help').onclick = () => openModal('Как играть', b => { b.textContent = HELP; });
 $('prompt-cancel').onclick = () => setMode(null);
 $('modal-close').onclick = closeModal;
@@ -1197,7 +1231,9 @@ function onNetData(m) {
   save.log.push(m.c); persist();
   const before = S;
   refresh();
-  logEvents(events(), before);
+  const evs = events();
+  logEvents(evs, before);
+  fx.play(evs, before, S, spellId);
   if (stateHash() !== m.h) return desync();
   setMode(null);
 }
