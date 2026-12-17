@@ -111,3 +111,8 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 #netbar { padding: 4px 10px; border-bottom: 1px solid var(--line); background: #1d2a22; font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 #netbar .bad { color: #ff7a7a; }
 #netbar button { padding: 2px 8px; font-size: 12px; }
+
+select.fac { font: inherit; font-size: 15px; background: #222; color: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; }
+.spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #9fd8b0; border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
+#netbar .act { color: #cfe9d6; }
+@keyframes spin { to { transform: rotate(360deg); } }
