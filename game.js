@@ -388,11 +388,19 @@ function selectUnit(i) {
   } else setMode({ prompt: `${name}: в фазе Лидера юниты не действуют`, cands: new Map(), selected: keyOf('u', i) });
 }
 
+// leader_move_cells() is geometry only; the core also checks phase and AP.
+function leaderMoves() {
+  const cands = new Map();
+  for (const c of mask(M._hd_leader_cells(0), M._hd_leader_cells(1))) {
+    const cmd = { type: T.LeaderMove, cell: c };
+    if (tryCmd(cmd) === 0) cands.set(keyOf('g', c), cmd);
+  }
+  return cands;
+}
 function selectLeader() {
   if (S.phase !== PH.Leader) return toast('Лидер действует в фазе Лидера');
-  const cands = new Map();
-  for (const c of mask(M._hd_leader_cells(0), M._hd_leader_cells(1)))
-    cands.set(keyOf('g', c), { type: T.LeaderMove, cell: c });
+  const cands = leaderMoves();
+  if (!cands.size) return toast('Перемещение невозможно: ' + ERR[tryCmd({ type: T.LeaderMove, cell: 0 })]);
   setMode({ prompt: `${LEADER[S.active]}: переместиться (1 AP)`, cands, selected: keyOf('l', S.active) });
 }
 
@@ -514,13 +522,16 @@ function leaderActions(p) {
       setMode({ prompt: 'Добыть: какой цвет', cands: new Map(), opts: tileCols.map(i => [COLOR_RU[i], () => doCmd({ type: T.Mine, a: i })]) });
     else doCmd({ type: T.Mine, a: NONE });
   }]);
-  acts.push(['Ритуал (1 AP): вся IM в один цвет', can({ type: T.Ritual, a: 0 }) || can({ type: T.Ritual, a: 2 }), () =>
-    setMode({ prompt: 'Ритуал: в какой цвет', cands: new Map(), opts: COLORS.map((_, i) => [COLOR_RU[i], () => doCmd({ type: T.Ritual, a: i })]) })]);
-  acts.push(['Алхимия: 2 IM → 1 IM другого цвета', COLORS.some((_, i) => pl.im[i] >= 2), () =>
-    setMode({ prompt: 'Алхимия: отдать 2 IM цвета', cands: new Map(), opts: COLORS.map((_, i) => [COLOR_RU[i], () =>
-      setMode({ prompt: `Алхимия: 2 ${COLOR_RU[i]} → 1`, cands: new Map(), opts: COLORS.map((_, j) => [COLOR_RU[j], () => doCmd({ type: T.Alchemy, a: i, b: j })]) })]) })]);
+  const ritual = COLORS.map((_, i) => i).filter(i => can({ type: T.Ritual, a: i }));
+  acts.push(['Ритуал (1 AP): вся IM в один цвет', ritual.length > 0, () =>
+    setMode({ prompt: 'Ритуал: в какой цвет', cands: new Map(), opts: ritual.map(i => [COLOR_RU[i], () => doCmd({ type: T.Ritual, a: i })]) })]);
+  const alchTo = i => COLORS.map((_, j) => j).filter(j => can({ type: T.Alchemy, a: i, b: j }));
+  const alchFrom = COLORS.map((_, i) => i).filter(i => alchTo(i).length > 0);
+  acts.push(['Алхимия: 2 IM → 1 IM другого цвета', alchFrom.length > 0, () =>
+    setMode({ prompt: 'Алхимия: отдать 2 IM цвета', cands: new Map(), opts: alchFrom.map(i => [COLOR_RU[i], () =>
+      setMode({ prompt: `Алхимия: 2 ${COLOR_RU[i]} → 1`, cands: new Map(), opts: alchTo(i).map(j => [COLOR_RU[j], () => doCmd({ type: T.Alchemy, a: i, b: j })]) })]) })]);
   acts.push(['Открыть PM (1 AP)', can({ type: T.UnlockPm }), () => doCmd({ type: T.UnlockPm })]);
-  acts.push([`Переместить ${LEADER[p]}а (1 AP)`, mask(M._hd_leader_cells(0), M._hd_leader_cells(1)).size > 0, selectLeader]);
+  acts.push([`Переместить ${LEADER[p]}а (1 AP)`, leaderMoves().size > 0, selectLeader]);
   const ab = (a, extra = {}) => ({ type: T.LeaderAbility, a, ...extra });
   const abCells = (a, b = 0) => cellsFor(c => ab(a, { cell: c, b }));
   if (pl.faction === 2) {
@@ -599,12 +610,27 @@ function renderPanel(p) {
   });
 }
 
+function canAfford(ref) {
+  if (S.phase !== PH.Leader) return false;
+  const pl = S.players[S.active], c = cardOf(ref);
+  if (pl.ap < (ref.kind === 1 ? 1 : (c.ap == null || c.ap < 0 ? 1 : c.ap))) return false;
+  if (c.hp && pl.leader_hp <= c.hp) return false;
+  const cost = [0, 0, 0, 0, 0];
+  for (const [k, v] of Object.entries(c.im || {})) cost[k === 'any' ? 4 : CIDX[k]] = v;
+  if (pl.arcane_focus) { let k = 0; for (let i = 1; i < 5; i++) if (cost[i] > cost[k]) k = i; if (cost[k] > 0) cost[k]--; }
+  const pm = [...pl.pm];
+  for (const [k, v] of Object.entries(c.pm ?? c.pm_lock ?? {})) { pm[CIDX[k]] -= v; if (pm[CIDX[k]] < 0) return false; }
+  let short = 0, left = 0;
+  for (let i = 0; i < 4; i++) { short += Math.max(0, cost[i] - pl.im[i]); left += Math.max(0, pl.im[i] - cost[i]); }
+  short += Math.max(0, cost[4] - left);
+  return short === 0 || (pl.unlocked_pm && pm.reduce((a, b) => a + b, 0) >= short);
+}
 function renderHand() {
   const hand = $('hand');
   hand.innerHTML = '';
   const pl = S.players[S.active];
   pl.hand.forEach((r, h) => {
-    const el = cardEl(r);
+    const el = cardEl(r, { off: !canAfford(r) });
     if (mode?.hand === h) el.classList.add('sel');
     el.onclick = () => (mode?.hand === h ? setMode(null) : clickHand(h));
     hand.appendChild(el);
