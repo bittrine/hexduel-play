@@ -52,7 +52,14 @@ function tileImg(mask, px, cell = 0) {
   if (!TILE_HAVE.has(k)) return null;
   const nv = TILE_VARIANTS[k] || 1, v = nv > 1 ? ((cell * 2654435761) >>> 0) % 7 % nv : 0;
   if (v) k += v + 1;
-  const im = img(`tiles/${k}.webp`);
+  return pyramid(k, `tiles/${k}.webp`, px);
+}
+// City art per faction (assets/towns), tinted like that faction's tiles.
+const TOWN = ['death', 'light', 'fire', 'nature'];
+const FTILE = ['b', 'w', 'r', 'g'];
+const townImg = (f, px) => TOWN[f] ? pyramid('town_' + TOWN[f], `towns/${TOWN[f]}.webp`, px) : null;
+function pyramid(k, src, px) {
+  const im = img(src);
   if (!im.complete || !im.naturalWidth) return null;
   if (!tilePyr.has(k)) {
     const lv = [im];
@@ -79,7 +86,13 @@ let FAC = [F.Fire, F.Death];
 function setFactions(f) {
   FAC = [...f];
   for (let p = 0; p < 2; p++) { PNAME[p] = FNAME[f[p]] ?? `Игрок ${p + 1}`; LEADER[p] = FLEADER[f[p]] ?? 'Лидер'; }
+  for (let p = 0; p < 2; p++) {
+    PCOL[p] = FCOL[f[p]]?.[p === 1 && f[0] === f[1] ? 1 : 0] ?? ['#ff8a3d', '#a77bff'][p];
+    document.documentElement.style.setProperty('--p' + p, PCOL[p]);
+  }
 }
+// Player colour = faction colour (Death, Light, Fire, Nature); in a mirror match player 2 takes the second shade.
+const FCOL = [['#b9a2ff', '#7e5fd6'], ['#ffd966', '#fff4c9'], ['#ff5533', '#ff9a3d'], ['#6fdc6f', '#2fae8a']];
 const PCOL = ['#ff8a3d', '#a77bff'];
 const PHASE_RU = ['Лидер', 'Движение', 'Бой'];
 const SLOT_RU = { mage: 'Маг', dd1: 'T1 DD', tank1: 'T1 Танк', dd2: 'T2 DD', tank2: 'T2 Танк', beast: 'Зверь' };
@@ -841,11 +854,22 @@ function draw() {
   tokens = [];
   const hl = mode?.cands ?? new Map();
   // tiles
+  const cityBadges = [];
   for (let c = 0; c < GEO.length; c++) {
     const [x, y] = centre(c), t = S.board[c];
     const cols = COLORS.map((_, i) => i).filter(i => t.colors >> i & 1);
     ctx.save(); hexPath(x, y, s * 0.97); ctx.clip();
-    if (t.kind === 2) { ctx.fillStyle = '#2a2530'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
+    if (t.kind === 2) {
+      const f = FAC[t.owner], tex = townImg(f, 2 * s * dpr);
+      ctx.fillStyle = '#2a2530'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
+      if (tex) {
+        ctx.fillStyle = '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
+        ctx.drawImage(tex, x - s * Math.sqrt(3) / 2, y - s, s * Math.sqrt(3), 2 * s);
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillStyle = TILE_COLOR[FTILE[f]]; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+    }
     else if (!cols.length) { ctx.fillStyle = '#5b5762'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else {
       const tex = tileImg(t.colors, 2 * s * dpr, c);
@@ -863,9 +887,7 @@ function draw() {
     ctx.lineWidth = 1; ctx.strokeStyle = '#0009'; ctx.stroke();
     if (t.kind === 2) {
       ctx.lineWidth = 3; ctx.strokeStyle = PCOL[t.owner]; ctx.stroke();
-      ctx.fillStyle = PCOL[t.owner]; ctx.font = `${s * 0.5}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('♜', x, y - s * 0.52);
-      ctx.font = `bold ${s * 0.24}px sans-serif`; ctx.fillText(`${S.players[t.owner].city_hp}`, x + s * 0.45, y - s * 0.52);
+      cityBadges.push([x, y, t.owner]);
     }
     if (t.source) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, y - s * 0.86); ctx.lineTo(x + s * 0.1, y - s * 0.72); ctx.lineTo(x, y - s * 0.58); ctx.lineTo(x - s * 0.1, y - s * 0.72); ctx.closePath(); ctx.fill(); ctx.stroke(); }
@@ -893,6 +915,14 @@ function draw() {
   }
   // Back to front, so a standing figure overlaps the ones behind it, not the other way round.
   pieces.sort((a, b) => a[1] - b[1]).forEach(([x, y, r, it]) => drawToken(x, y, r, it, hl));
+  // city HP badges on top of the figures standing in the city
+  for (const [x, y, p] of cityBadges) {
+    const hpTxt = `♜ ${S.players[p].city_hp}`, fs = Math.max(10, s * 0.26);
+    ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const bw = ctx.measureText(hpTxt).width + fs * 0.6, by = y - s * 0.72;
+    ctx.fillStyle = '#000d'; ctx.beginPath(); ctx.roundRect(x - bw / 2, by - fs * 0.62, bw, fs * 1.24, fs * 0.3); ctx.fill();
+    ctx.fillStyle = PCOL[p]; ctx.fillText(hpTxt, x, by);
+  }
   const bc = fxBase.getContext('2d');                     // board image for effect-only frames
   if (fxBase.width !== canvas.width || fxBase.height !== canvas.height) { fxBase.width = canvas.width; fxBase.height = canvas.height; }
   else bc.clearRect(0, 0, fxBase.width, fxBase.height);
@@ -972,7 +1002,10 @@ function tokenInfo(it) {
   if (u.stun) badge += '💫';
   return { owner: u.owner, label: `${u.atk}/${u.hp}`, dim: u.tapped || (u.sick && !u.elemental), badge };
 }
-// A figure standing on a coloured base: base colour and glow = owner; player 2 faces left.
+// Which way each sprite's art looks: 1 right, -1 left (others face the viewer and are never flipped).
+const SPRITE_FACING = { 'death/gargoyle': 1, 'death/ghoul': -1, 'death/reaper': 1, 'fire/dragonslayer': 1, 'fire/pyromancer': -1,
+  'light/saint': -1, 'nature/druid': -1, 'nature/shapeshifter_she_bear': -1, 'nature/wild_boar': 1 };
+// A figure standing on a coloured base: base colour and glow = owner; a figure that looks sideways turns to the board's centre.
 function drawStandee(x, y, r, it, hl, sp) {
   const s = view.size, { owner, label, dim, badge } = tokenInfo(it);
   const leader = it.leader !== undefined;
@@ -990,7 +1023,9 @@ function drawStandee(x, y, r, it, hl, sp) {
   ctx.globalAlpha = dim ? 0.55 : 1;
   ctx.shadowColor = PCOL[owner]; ctx.shadowBlur = Math.max(5, r * 0.25);
   ctx.translate(x, footY + bh * 0.3);
-  if (owner === 1) ctx.scale(-1, 1);
+  const face = SPRITE_FACING[sp.src.split('/sprites/')[1]?.replace('.webp', '')] ?? 0;
+  const want = x < view.ox - s * 0.3 ? 1 : x > view.ox + s * 0.3 ? -1 : owner === 0 ? 1 : -1;
+  if (face && face !== want) ctx.scale(-1, 1);
   ctx.drawImage(sp, -w / 2, -h, w, h);
   ctx.restore();
   ctx.save();
