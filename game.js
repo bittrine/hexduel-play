@@ -837,7 +837,6 @@ function draw() {
   clampPan(w, h);
   view.ox = w / 2 + view.px; view.oy = h / 2 + view.py;
   ctx.imageSmoothingQuality = 'high';
-  canvas.style.touchAction = view.zoom > ZMIN ? 'pinch-zoom' : 'manipulation';
   const s = view.size;
   tokens = [];
   const hl = mode?.cands ?? new Map();
@@ -878,6 +877,7 @@ function draw() {
     if (mode?.chosen?.includes(c)) { hexPath(x, y, s * 0.8); ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }
   // pieces per cell
+  const pieces = [];
   for (let c = 0; c < GEO.length; c++) {
     const items = [];
     for (let p = 0; p < 2; p++) if (S.players[p].leader_alive && S.players[p].leader_cell === c) items.push({ key: keyOf('l', p), leader: p });
@@ -888,9 +888,11 @@ function draw() {
     const ring = n === 1 ? 0 : n <= 3 ? s * 0.36 : s * 0.5;
     items.forEach((it, k) => {
       const a = -Math.PI / 2 + 2 * Math.PI * k / n;
-      drawToken(x + ring * Math.cos(a), y + ring * Math.sin(a) + (n === 1 ? s * 0.08 : 0), r, it, hl);
+      pieces.push([x + ring * Math.cos(a), y + ring * Math.sin(a) + (n === 1 ? s * 0.08 : 0), r, it]);
     });
   }
+  // Back to front, so a standing figure overlaps the ones behind it, not the other way round.
+  pieces.sort((a, b) => a[1] - b[1]).forEach(([x, y, r, it]) => drawToken(x, y, r, it, hl));
   const bc = fxBase.getContext('2d');                     // board image for effect-only frames
   if (fxBase.width !== canvas.width || fxBase.height !== canvas.height) { fxBase.width = canvas.width; fxBase.height = canvas.height; }
   else bc.clearRect(0, 0, fxBase.width, fxBase.height);
@@ -906,7 +908,17 @@ function fxFrame() {
   fx.paint(ctx);
 }
 
+// Standing figures cut out of the art (assets/sprites); a unit without one is drawn as a round token.
+const spriteOf = it => {
+  if (it.leader !== undefined) return `sprites/${FLEADER_ART[FAC[it.leader]]}.webp`;
+  const u = S.units[it.unit];
+  if (u.elemental) return 'sprites/neutral/mana_elemental.webp';
+  const [f, slug] = unitCard(u.card.index).id.split('.');
+  return `sprites/${f}/${slug}.webp`;
+};
 function drawToken(x, y, r, it, hl) {
+  const sp = img(spriteOf(it));
+  if (sp.complete && sp.naturalWidth) return drawStandee(x, y, r, it, hl, sp);
   const s = view.size;
   let owner, src, label = '', dim = false, badge = '';
   if (it.leader !== undefined) {
@@ -944,6 +956,52 @@ function drawToken(x, y, r, it, hl) {
   if (badge) { ctx.font = `${fs * 0.85}px sans-serif`; ctx.fillText(badge, x, y - r - fs * 0.3); }
   ctx.restore();
   tokens.push({ key: it.key, x, y, r });
+}
+
+function tokenInfo(it) {
+  if (it.leader !== undefined) return { owner: it.leader, label: `♛${S.players[it.leader].leader_hp}`, dim: false, badge: '' };
+  const u = S.units[it.unit];
+  let badge = '';
+  if (u.fire) badge += '🔥' + u.fire;
+  if (u.blood) badge += '🩸' + u.blood;
+  if (u.death_mark) badge += '☠';
+  if (u.spell_shield) badge += '◈';
+  if (u.blessing) badge += '✚' + u.blessing;
+  for (const b of [1, 2, 4, 8]) if (u.triggers & b) badge += TRIG_ICON[b];
+  if (u.root) badge += '🌿';
+  if (u.stun) badge += '💫';
+  return { owner: u.owner, label: `${u.atk}/${u.hp}`, dim: u.tapped || (u.sick && !u.elemental), badge };
+}
+// A figure standing on a coloured base: base colour and glow = owner; player 2 faces left.
+function drawStandee(x, y, r, it, hl, sp) {
+  const s = view.size, { owner, label, dim, badge } = tokenInfo(it);
+  const leader = it.leader !== undefined;
+  const footY = y + r * 0.75, bw = r * 0.95, bh = r * 0.36;
+  const H = r * (leader ? 3.3 : 3.0);
+  let w = H * sp.naturalWidth / sp.naturalHeight, h = H;
+  if (w > r * 3) { h *= r * 3 / w; w = r * 3; }
+  ctx.save();
+  // base
+  ctx.beginPath(); ctx.ellipse(x, footY, bw, bh, 0, 0, 2 * Math.PI);
+  ctx.fillStyle = PCOL[owner] + '66'; ctx.fill();
+  const ring = mode?.selected === it.key ? '#fff' : hl.has(it.key) ? '#ffd45c' : PCOL[owner];
+  ctx.lineWidth = ring === PCOL[owner] ? (leader ? 3 : 2) : 4; ctx.strokeStyle = ring; ctx.stroke();
+  // figure
+  ctx.globalAlpha = dim ? 0.55 : 1;
+  ctx.shadowColor = PCOL[owner]; ctx.shadowBlur = Math.max(5, r * 0.25);
+  ctx.translate(x, footY + bh * 0.3);
+  if (owner === 1) ctx.scale(-1, 1);
+  ctx.drawImage(sp, -w / 2, -h, w, h);
+  ctx.restore();
+  ctx.save();
+  const fs = Math.max(10, s * 0.2);
+  ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const tw = ctx.measureText(label).width + 6, ly = footY + bh + fs * 0.3;
+  ctx.fillStyle = '#000c'; ctx.fillRect(x - tw / 2, ly - fs * 0.55, tw, fs * 1.1);
+  ctx.fillStyle = leader ? PCOL[owner] : '#fff'; ctx.fillText(label, x, ly);
+  if (badge) { ctx.font = `${fs * 0.85}px sans-serif`; ctx.fillText(badge, x, footY - h - fs * 0.2); }
+  ctx.restore();
+  tokens.push({ key: it.key, x, y: footY - h * 0.45, r: Math.max(r, h * 0.45) });
 }
 
 // ---- event log ----
@@ -1083,21 +1141,38 @@ canvas.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   canvas.setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 2) { pinch = pinchState(); if (drag) drag.moved = true; return; }
   drag = { moved: false }; swallowClick = false;
 });
+// Two fingers: pinch zooms around their midpoint and drags the board with it.
+const pinchState = () => { const [a, b] = [...ptrs.values()], r = canvas.getBoundingClientRect();
+  return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top }; };
+let pinch = null;
 canvas.addEventListener('pointermove', e => {
-  const p = ptrs.get(e.pointerId); if (!p || !drag || ptrs.size > 1) return;
+  const p = ptrs.get(e.pointerId); if (!p || !drag) return;
+  if (ptrs.size === 2) {
+    p.x = e.clientX; p.y = e.clientY;
+    const q = pinchState();
+    if (pinch && pinch.d > 0) {
+      view.px += q.x - pinch.x; view.py += q.y - pinch.y;
+      zoomAt(q.x, q.y, q.d / pinch.d);
+    }
+    pinch = q; drag.moved = true;
+    return;
+  }
+  if (ptrs.size > 2) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   // A tap jitters a few screen pixels; on a zoomed-out page ("desktop site" on a phone) that is many CSS pixels.
   const thr = (e.pointerType === 'mouse' ? 5 : 12) / (window.visualViewport?.scale || 1);
   if (!drag.moved && Math.hypot(dx, dy) < thr) return;
-  if (view.zoom <= ZMIN) return;   // nothing to pan; on touch the browser scrolls the page instead
+  if (view.zoom <= ZMIN) return;   // nothing to pan
   drag.moved = true; canvas.classList.add('panning');
   p.x = e.clientX; p.y = e.clientY;
   view.px += dx; view.py += dy; draw();
 });
 const ptrEnd = e => {
   ptrs.delete(e.pointerId);
+  pinch = null;
   if (drag?.moved) swallowClick = true;
   if (!ptrs.size) { drag = null; canvas.classList.remove('panning'); }
 };
@@ -1165,7 +1240,7 @@ const HELP = `Хотсит: оба игрока за одним экраном, 
 Ctrl+Z — отменить последнее действие. Игра сохраняется в браузере.`;
 
 // debugging / automated checks
-window.hexduel = { ai: AI, score: c => M._hd_score(...cmdArgs(c)), evalNow: () => M._hd_eval(), dist: (a, b) => hexDist(a, b), state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd, genericChoice, payPicker, cmdArgs };
+window.hexduel = { ai: AI, score: c => M._hd_score(...cmdArgs(c)), evalNow: () => M._hd_eval(), dist: (a, b) => hexDist(a, b), state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd, genericChoice, payPicker, cmdArgs, view };
 
 
 
