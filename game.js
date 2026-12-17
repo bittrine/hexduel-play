@@ -104,7 +104,7 @@ let save = null;         // {seed, n:[mask0, mask1], log:[cmd]}
 
 function refresh() { S = JSON.parse(M.UTF8ToString(M._hd_state())); }
 function events() { return JSON.parse(M.UTF8ToString(M._hd_events())); }
-function persist() { localStorage.setItem('hexduel.save', JSON.stringify(save)); }
+function persist() { localStorage.setItem(net.on ? 'hexduel.online.' + net.room : 'hexduel.save', JSON.stringify(save)); }
 
 // ---- paying the generic ("any") part of a cost: the player picks the colours ----
 const CIDX = { B: 0, W: 1, R: 2, G: 3 };
@@ -164,6 +164,7 @@ function payPicker(c, gc) {
 }
 
 function doCmd(c) {
+  if (net.on && S.active !== net.me) { toast('Сейчас ход соперника'); return false; }
   const gc = genericChoice(c);
   if (gc) { payPicker(c, gc); return true; }
   const e = M._hd_apply(...cmdArgs(c));
@@ -173,6 +174,7 @@ function doCmd(c) {
   refresh();
   logEvents(events(), before);
   setMode(null);
+  if (net.on) netSend({ t: 'cmd', c, n: save.log.length, h: stateHash() });
   return true;
 }
 
@@ -569,8 +571,9 @@ function render() {
   $('phases').innerHTML = PHASE_RU.map((n, i) => `<span class="${i === S.phase ? 'on' : ''}">${n}</span>`).join('→');
   const next = $('btn-next');
   next.textContent = ['К движению ▶', 'К бою ▶', 'Закончить ход ▶', '—'][S.phase];
-  next.disabled = S.phase === PH.GameOver;
-  $('btn-undo').disabled = !S.can_undo;
+  next.disabled = S.phase === PH.GameOver || (net.on && S.active !== net.me);
+  $('btn-undo').disabled = !S.can_undo || net.on;
+  renderNet();
   for (let p = 0; p < 2; p++) renderPanel(p);
   renderHand();
   draw();
@@ -822,6 +825,7 @@ function draft(resume) {
     const ks = NEUTRALS.map((_, k) => k).sort(() => Math.random() - 0.5);
     picks.length = 0; picks.push(...ks.slice(0, 8)); finish();
   };
+  $('draft-online').onclick = () => netHost(null);
   $('draft-continue').classList.toggle('hidden', !resume);
   if (resume) $('draft-continue').onclick = () => startGame(resume);
   show('draft');
@@ -893,7 +897,10 @@ canvas.addEventListener('mousemove', e => {
 });
 $('btn-next').onclick = () => doCmd({ type: T.EndPhase });
 $('btn-undo').onclick = undo;
-$('btn-new').onclick = () => { if (confirm('Начать новую игру? Текущая будет потеряна.')) { localStorage.removeItem('hexduel.save'); draft(null); } };
+$('btn-new').onclick = () => {
+  if (net.on) { if (confirm('Выйти из сетевой игры?')) location.href = location.pathname; return; }
+  if (confirm('Начать новую игру? Текущая будет потеряна.')) { localStorage.removeItem('hexduel.save'); draft(null); }
+};
 $('btn-help').onclick = () => openModal('Как играть', b => { b.textContent = HELP; });
 $('prompt-cancel').onclick = () => setMode(null);
 $('modal-close').onclick = closeModal;
@@ -907,12 +914,14 @@ window.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); undo(); }
 });
 function undo() {
+  if (net.on) return;
   if (!M._hd_undo()) return;
   save.log.pop(); persist(); refresh(); setMode(null);
   logEl.appendChild(Object.assign(document.createElement('div'), { textContent: '(отменено)' }));
 }
 
 const HELP = `Хотсит: оба игрока за одним экраном, руки открыты.
+По сети: «Играть по сети» на экране драфта создаёт комнату; отправьте сопернику ссылку из зелёной полосы. Вы играете за Огонь, соперник за Смерть, нейтральные раздаются случайно. Перезагрузка страницы у любого из игроков продолжает ту же партию. Отмена хода по сети выключена.
 
 Поле: колесо мыши или кнопки +/−/⟲ внизу поля (клавиши +/−/0) — зум; перетаскивание приближенного поля — сдвиг.
 
@@ -927,6 +936,138 @@ Ctrl+Z — отменить последнее действие. Игра сох
 // debugging / automated checks
 window.hexduel = { state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd, genericChoice, payPicker, cmdArgs };
 
-let saved = null;
-try { saved = JSON.parse(localStorage.getItem('hexduel.save')); } catch { saved = null; }
-draft(saved && saved.log ? saved : null);
+
+
+// ---- online play: command lockstep over WebRTC (PeerJS) ----
+// Both clients run the same deterministic core from the same seed and exchange only commands. The host
+// (Fire, player 0) owns the room: on every (re)connect it sends the whole game (seed, neutrals, command
+// log) and the guest (Death, player 1) replays it. After each command the sender's state hash travels
+// with it; a mismatch means a desync, and the guest asks the host for a full resync.
+// No hidden information yet: both clients know both hands, as in hotseat.
+const net = { on: false, me: -1, host: false, room: null, peer: null, conn: null, status: '', desync: false };
+const PEER_PREFIX = 'hexduel-v1-';
+
+function stateHash() {
+  const j = M.UTF8ToString(M._hd_state()).replace(/"can_undo":(true|false),?/, '');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < j.length; i++) { h ^= j.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(16);
+}
+function peerOptions() {
+  // ?broker=host:port points at a self-hosted PeerJS server (used for local testing); default is the public one.
+  const b = new URLSearchParams(location.search).get('broker');
+  if (!b) return { debug: 1 };
+  const [host, port] = b.split(':');
+  return { host, port: +port || 9000, path: '/', secure: false, debug: 1, config: { iceServers: [] } };
+}
+function netSend(msg) { if (net.conn && net.conn.open) net.conn.send(msg); }
+function setNetStatus(st) { net.status = st; renderNet(); }
+function roomLink() { return `${location.origin}${location.pathname}?room=${net.room}`; }
+
+function renderNet() {
+  const bar = $('netbar');
+  if (!net.on) { bar.classList.add('hidden'); return; }
+  bar.classList.remove('hidden');
+  const side = net.me >= 0 ? `вы — <b class="p${net.me}">${PNAME[net.me]}</b>` : '';
+  const turn = S && S.phase !== PH.GameOver ? (S.active === net.me ? ' · <b>ваш ход</b>' : ' · ход соперника') : '';
+  bar.innerHTML = `Онлайн: ${side}${turn} · ${net.status}${net.desync ? ' · <b class="bad">рассинхрон, пересинхронизация…</b>' : ''}`;
+  if (net.host) {
+    const b = Object.assign(document.createElement('button'), { textContent: 'Скопировать ссылку для соперника' });
+    b.onclick = () => navigator.clipboard?.writeText(roomLink()).then(() => toast('Ссылка скопирована'), () => prompt('Ссылка:', roomLink()));
+    bar.append(' ', b);
+  }
+}
+
+function attach(conn) {
+  if (net.conn && net.conn !== conn) net.conn.close();
+  net.conn = conn;
+  conn.on('open', () => {
+    setNetStatus('соперник подключён');
+    if (net.host) conn.send({ t: 'sync', seed: save.seed, n: save.n, log: save.log });
+  });
+  conn.on('data', onNetData);
+  conn.on('close', () => { if (net.conn === conn) { net.conn = null; setNetStatus(net.host ? 'соперник отключился, ждём' : 'связь потеряна, переподключение…'); if (!net.host) setTimeout(guestConnect, 2000); } });
+  conn.on('error', e => console.warn('conn', e));
+}
+
+function onNetData(m) {
+  if (m.t === 'sync' && !net.host) {
+    net.desync = false;
+    startGame({ seed: m.seed, n: m.n, log: m.log });
+    return;
+  }
+  if (m.t === 'resync' && net.host) { netSend({ t: 'sync', seed: save.seed, n: save.n, log: save.log }); return; }
+  if (m.t !== 'cmd') return;
+  if (m.n !== save.log.length + 1 || S.active === net.me) return desync();
+  if (M._hd_apply(...cmdArgs(m.c)) !== 0) return desync();
+  save.log.push(m.c); persist();
+  const before = S;
+  refresh();
+  logEvents(events(), before);
+  if (stateHash() !== m.h) return desync();
+  setMode(null);
+}
+function desync() {
+  console.warn('desync at', save.log.length);
+  net.desync = true; renderNet();
+  if (net.host) netSend({ t: 'sync', seed: save.seed, n: save.n, log: save.log });
+  else netSend({ t: 'resync' });
+}
+
+function netHost(room) {
+  net.on = true; net.host = true; net.me = 0;
+  let game = null;
+  if (room) { try { game = JSON.parse(localStorage.getItem('hexduel.online.' + room)); } catch { game = null; } }
+  if (!room || !game) {
+    const r = new Uint32Array(3); crypto.getRandomValues(r);
+    room = r[2].toString(36) + r[0].toString(36).slice(0, 4);
+    const ks = NEUTRALS.map((_, k) => k).sort(() => Math.random() - 0.5).slice(0, DRAFT_ORDER.length);
+    const n = [0, 0];
+    ks.forEach((k, i) => { n[DRAFT_ORDER[i]] |= 1 << k; });
+    game = { seed: r[0] + r[1] % 2 ** 20 * 2 ** 32, n, log: [] };
+  }
+  net.room = room;
+  const q = new URLSearchParams(location.search); q.delete('room'); q.set('host', room);
+  history.replaceState(null, '', `${location.pathname}?${q}`);
+  startGame(game);
+  const open = () => {
+    net.peer = new Peer(PEER_PREFIX + room, peerOptions());
+    net.peer.on('open', () => setNetStatus('ждём соперника: отправьте ему ссылку'));
+    net.peer.on('connection', attach);
+    net.peer.on('disconnected', () => net.peer.reconnect());
+    net.peer.on('error', e => {
+      setNetStatus('ошибка сети: ' + (e.type || e));
+      if (e.type === 'unavailable-id') { net.peer.destroy(); setTimeout(open, 3000); }   // old session still holds the id
+    });
+  };
+  setNetStatus('подключение к брокеру…');
+  open();
+}
+
+function guestConnect() {
+  if (net.conn && net.conn.open) return;
+  attach(net.peer.connect(PEER_PREFIX + net.room, { reliable: true }));
+}
+function netJoin(room) {
+  net.on = true; net.host = false; net.me = 1; net.room = room;
+  show('game');
+  setNetStatus('подключение…');
+  net.peer = new Peer(peerOptions());
+  net.peer.on('open', guestConnect);
+  net.peer.on('disconnected', () => net.peer.reconnect());
+  net.peer.on('error', e => {
+    setNetStatus(e.type === 'peer-unavailable' ? 'хозяин комнаты не в сети, повтор…' : 'ошибка сети: ' + (e.type || e));
+    if (e.type === 'peer-unavailable') setTimeout(guestConnect, 3000);
+  });
+}
+window.hexduel.net = net;
+window.hexduel.stateHash = stateHash;
+
+const params = new URLSearchParams(location.search);
+if (params.get('room')) netJoin(params.get('room'));
+else if (params.get('host')) netHost(params.get('host'));
+else {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem('hexduel.save')); } catch { saved = null; }
+  draft(saved && saved.log ? saved : null);
+}

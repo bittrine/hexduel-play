@@ -107,3 +107,7 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 .payrows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .payrow { display: flex; align-items: center; gap: 8px; }
 .payrow button { width: 30px; height: 28px; padding: 0; }
+
+#netbar { padding: 4px 10px; border-bottom: 1px solid var(--line); background: #1d2a22; font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#netbar .bad { color: #ff7a7a; }
+#netbar button { padding: 2px 8px; font-size: 12px; }

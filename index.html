@@ -13,6 +13,7 @@
     <p id="draft-status"></p>
     <div class="row">
       <button id="draft-random">Раздать нейтральные случайно</button>
+      <button id="draft-online">Играть по сети (создать комнату)</button>
       <button id="draft-continue" class="hidden">Продолжить сохранённую игру</button>
     </div>
   </header>
@@ -36,6 +37,7 @@
     <button id="btn-new">Новая игра</button>
     <button id="btn-help">Правила UI</button>
   </div>
+  <div id="netbar" class="hidden"></div>
   <div id="prompt" class="hidden"><span id="prompt-text"></span><span id="prompt-opts"></span><button id="prompt-cancel">Отмена (Esc)</button></div>
   <div id="main">
     <aside id="panel0" class="panel"></aside>
@@ -55,6 +57,7 @@
 <div id="modal" class="hidden"><div class="box"><h3 id="modal-title"></h3><div id="modal-body"></div><button id="modal-close">Закрыть</button></div></div>
 
 <noscript>Нужен JavaScript и WebAssembly.</noscript>
+<script src="vendor/peerjs.min.js"></script>
 <script type="module" src="game.js"></script>
 </body>
 </html>
