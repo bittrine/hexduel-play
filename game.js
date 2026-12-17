@@ -1,12 +1,12 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js';
-import { makeAI } from './ai.js';
-import { makeSFX, makeFX } from './fx.js';
+import createHexduel from './hexduel.js?v=v32';
+import { makeAI } from './ai.js?v=v32';
+import { makeSFX, makeFX } from './fx.js?v=v32';
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json')).json();
+const CARDS = await (await fetch('cards.json?v=v32')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----

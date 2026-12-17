@@ -227,3 +227,6 @@ button.act-ic.off { opacity: .35; }
   .panel .section h4 { display: block; font-size: 10px; }
   .panel .actions button { font-size: 11px; padding: 3px 6px; }
 }
+
+/* build version stamp, bottom-right corner */
+#build-ver { position: fixed; right: 4px; bottom: 2px; z-index: 50; font: 10px/1 monospace; color: #fff8; pointer-events: none; }
