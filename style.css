@@ -149,6 +149,7 @@ button.act-ic.off { opacity: .35; }
   #topbar { flex-wrap: wrap; gap: 4px 6px; padding: 4px 6px; }
   #topbar .spacer { display: none; }
   #turninfo { font-size: 13px; }
+  #turninfo .chain { display: block; margin: 2px 0 0; font-size: 11px; }
   #phases { font-size: 12px; } #phases span { padding: 1px 5px; }
   #topbar button, #topbar a.btn { font-size: 12px; padding: 4px 7px; }
   #btn-next { margin-left: auto; font-weight: 600; }
@@ -162,7 +163,7 @@ button.act-ic.off { opacity: .35; }
     border-width: 0 0 1px; font-size: 12px; cursor: pointer; }
   .panel h2 { font-size: 14px; margin: 0 0 2px; }
   .panel .section { display: none; margin-top: 2px; padding-top: 2px; border: 0; }
-  .panel .section.mana-sec { display: block; }
+  .panel .section.mana-sec, .panel .section.ench-sec { display: block; }
   .panel .section h4 { display: none; }
   .panel .stat { display: inline-flex; gap: 4px; margin-right: 10px; }
   .panel .pip { min-width: 16px; height: 16px; font-size: 10px; padding: 0 3px; }
@@ -230,3 +231,12 @@ button.act-ic.off { opacity: .35; }
 
 /* build version stamp, bottom-right corner */
 #build-ver { position: fixed; right: 4px; bottom: 2px; z-index: 50; font: 10px/1 monospace; color: #fff8; pointer-events: none; }
+
+/* Reaction chain (Command Activate / Pass) */
+#turninfo .chain { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 6px; background: #3a2f10; color: #ffd76a; font-size: 12px; }
+#btn-next.pass { background: #6a5410; color: #fff; }
+#log div.chain { color: #ffd76a; }
+.ench { display: flex; flex-wrap: wrap; gap: 4px; }
+.ench-b { font-size: 12px; padding: 3px 7px; border: 1px solid #c9a94a; }
+.ench-b.off { opacity: .45; }
+.ench-b.on { background: #c9a94a; color: #111; }

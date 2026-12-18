@@ -7,6 +7,8 @@
 // States per turn:  Leader: summon → spell → unlock PM (→ back to summon) → ability → economy → end
 //                   Movement: unit actives → move each unit once → end
 //                   Combat: unit actives → best attack while one helps → end
+// Chain open (it holds priority): the best response (enchant on the table, unit tap reaction) when it beats
+// passing — hd_score resolves the chain on the copy as if both pass from then on — else Pass.
 
 const INT_MIN = -2147483648;
 const MAX_STEPS = 40;                  // commands per phase, a guard against loops
@@ -89,6 +91,30 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
     });
     return best(cands, GAIN);
   }
+  // Manual enchants on the table: used in the own turn only when one clearly helps.
+  function activations(S) {
+    const cands = [];
+    S.players[S.active].enchants.forEach((_, k) => {
+      const base = { type: T.Activate, a: k };
+      cands.push(base, ...targets(S, base).filter(c => c.target === TG.Unit || c.cell !== undefined));
+    });
+    return cands;
+  }
+  function enchant(S) { return best(activations(S), GAIN); }
+  function respond(S) {
+    const cands = activations(S);
+    if (S.active !== S.turn_player)
+      S.units.forEach((u, i) => {
+        if (!u.alive || u.owner !== S.active || u.elemental) return;
+        const base = { type: T.UnitAbility, unit: i };
+        cands.push(base, ...targets(S, base));
+      });
+    const pass = score({ type: T.Pass });
+    let bc = null, bs = pass;
+    for (const c of cands) { const s = score(c); if (s !== INT_MIN && s > bs) { bs = s; bc = c; } }
+    return bc && bs - pass >= 1 ? bc : { type: T.Pass };
+  }
+
   // Open PM to pay IM when a card in hand needs it, then go back to summoning.
   function unlock(S) {
     const pl = S.players[S.active];
@@ -135,14 +161,15 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
   }
 
   const MACHINE = {
-    0: [['summon', summon], ['spell', spell], ['unlock', unlock], ['ability', leaderAbility], ['unit', unitAbility], ['economy', economy]],
-    1: [['unit', unitAbility], ['move', move]],
-    2: [['unit', unitAbility], ['attack', attack]],
+    0: [['summon', summon], ['spell', spell], ['unlock', unlock], ['ability', leaderAbility], ['unit', unitAbility], ['enchant', enchant], ['economy', economy]],
+    1: [['unit', unitAbility], ['enchant', enchant], ['move', move]],
+    2: [['unit', unitAbility], ['enchant', enchant], ['attack', attack]],
   };
 
   // The next command for the active player, or EndPhase when the phase has nothing left that helps.
   function next() {
     const S = state();
+    if (S.chain?.length) return respond(S);
     const key = `${S.turn}/${S.phase}`;
     if (key !== phaseKey) { phaseKey = key; st = 0; steps = 0; done = new Set(); }
     const states = MACHINE[S.phase] ?? [];

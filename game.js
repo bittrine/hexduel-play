@@ -1,17 +1,17 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v36.2';
-import { makeAI } from './ai.js?v=v36.2';
-import { makeSFX, makeFX } from './fx.js?v=v36.2';
+import createHexduel from './hexduel.js?v=v37';
+import { makeAI } from './ai.js?v=v37';
+import { makeSFX, makeFX } from './fx.js?v=v37';
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v36.2')).json();
+const CARDS = await (await fetch('cards.json?v=v37')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
 const T = { EndPhase: 0, Mine: 1, LeaderMove: 2, Summon: 3, Alchemy: 4, Ritual: 5, UnlockPm: 6,
-            CastSpell: 7, MoveUnit: 8, Attack: 9, LeaderAbility: 10, UnitAbility: 11 };
+            CastSpell: 7, MoveUnit: 8, Attack: 9, LeaderAbility: 10, UnitAbility: 11, Activate: 12, Pass: 13 };
 const AB = { Scorch: 0, RaiseDead: 1, Bloodletting: 2, Desecrate: 3, Execute: 4,
              Treewalker: 5, Overgrowth: 6, Bless: 7, Consecrate: 8 };
 // Factions (hexduel::Faction) playable in the prototype.
@@ -131,6 +131,19 @@ const SPELL_UI = {
   'light.sacred_flame': { pick: 'target' }, 'light.divine_shield': { pick: 'target' },
   'light.aegis_of_dawn': { pick: 'target' }, 'light.divine_intervention': { pick: 'target' },
   'light.beacon_of_hope': { pick: 'cell' }, 'light.pillar_of_light': { pick: 'cell' },
+  // Manual-trigger enchants go face up onto the table; ENCHANT_UI picks their target when activated.
+  'light.lay_on_hands': { pick: 'none' }, 'light.absolution': { pick: 'none' }, 'light.miracle_of_faith': { pick: 'none' },
+  'light.halo_of_purity': { pick: 'none' }, 'light.litany_of_dawn': { pick: 'none' }, 'light.sacrificial_grace': { pick: 'none' },
+};
+
+// Manual enchants on the table (Command Activate): any time, also in answer to the enemy (the chain).
+const ENCHANT_UI = {
+  'light.lay_on_hands': { pick: 'target', hint: 'союзник рядом со Святой, +5 HP' },
+  'light.absolution': { pick: 'target', hint: 'союзник рядом со Святой, снять дебафф' },
+  'light.miracle_of_faith': { pick: 'target', hint: 'союзник в R2 переживёт смертельный урон с 1 HP' },
+  'light.halo_of_purity': { pick: 'none', hint: 'союзники вокруг Святой: очищение и +3 HP' },
+  'light.litany_of_dawn': { pick: 'cell', hint: 'центр зоны R2 в радиусе 4: союзники +3 HP' },
+  'light.sacrificial_grace': { pick: 'target', hint: 'пожертвовать своего T1/T2: +2 Благословения союзникам рядом' },
 };
 
 // Unit actives (Command UnitAbility): how each picks its target.
@@ -244,7 +257,8 @@ function aiSchedule() {
   aiTimer = setTimeout(() => {
     if (!aiTurn()) return;
     const c = AI.next();
-    if (!doCmd(c, { ai: true }) && c.type !== T.EndPhase) doCmd({ type: T.EndPhase }, { ai: true });
+    const fallback = S.chain.length ? T.Pass : T.EndPhase;
+    if (!doCmd(c, { ai: true }) && c.type !== fallback) doCmd({ type: fallback }, { ai: true });
     render();
   }, window.hexduel?.aiDelay ?? Math.max(AI_DELAY, fx.busy() - 250));   // let effects play out
 }
@@ -522,8 +536,30 @@ function selectLeader() {
   setMode({ prompt: `${LEADER[S.active]}: переместиться (1 AP)`, cands, selected: keyOf('l', S.active) });
 }
 
+// Commands that activate enchant k of the acting player, by board key.
+function enchantCands(k) {
+  const r = S.players[S.active].enchants[k], ui = ENCHANT_UI[spellCard(r.index).id] ?? { pick: 'target' };
+  const base = { type: T.Activate, a: k };
+  if (ui.pick === 'none') return tryCmd(base) === 0 ? new Map([['none', base]]) : new Map();
+  if (ui.pick === 'cell') return cellsFor(c => ({ ...base, cell: c }));
+  return targetsFor((t, id) => t === TG.Unit ? { ...base, target: t, tid: id } : null);
+}
+function activateEnchant(k) {
+  const r = S.players[S.active].enchants[k], sp = spellCard(r.index), name = nameOf(sp);
+  const hint = ENCHANT_UI[sp.id]?.hint ?? '';
+  if (mode?.enchant === k) return setMode(null);
+  const cands = enchantCands(k);
+  if (!cands.size) return toast(`${name}: сейчас не на кого (${hint})`);
+  if (cands.has('none')) {
+    const c = cands.get('none');
+    return setMode({ prompt: `${name}: ${hint}`, cands: new Map(), enchant: k, opts: [['Применить', () => doCmd(c)]] });
+  }
+  setMode({ prompt: `${name}: ${hint} — выберите цель`, cands, enchant: k });
+}
+
 function clickHand(h) {
   const ref = S.players[S.active].hand[h];
+  if (S.chain.length) return toast('Идёт цепь: можно ответить чарами со стола или способностью юнита, либо «Пас»');
   if (S.phase !== PH.Leader) return toast('Карты играются в фазе Лидера');
   if (ref.kind === 1) {
     const cands = new Map();
@@ -718,10 +754,12 @@ function render() {
   const a = S.active;
   $('turninfo').innerHTML = S.phase === PH.GameOver
     ? `<b>Победа: <span class="p${S.winner}">${PNAME[S.winner]}</span></b>`
-    : `Ход ${S.turn} · <b class="p${a}">${PNAME[a]}</b>` + (aiTurn() ? ' <span class="spin"></span> компьютер думает' : '');
+    : `Ход ${S.turn} · <b class="p${S.turn_player}">${PNAME[S.turn_player]}</b>` + chainHtml() +
+      (aiTurn() ? ' <span class="spin"></span> компьютер думает' : '');
   $('phases').innerHTML = PHASE_RU.map((n, i) => `<span class="${i === S.phase ? 'on' : ''}">${n}</span>`).join('→');
   const next = $('btn-next');
-  next.textContent = ['К движению ▶', 'К бою ▶', 'Закончить ход ▶', '—'][S.phase];
+  next.textContent = S.chain.length ? 'Пас ▶' : ['К движению ▶', 'К бою ▶', 'Закончить ход ▶', '—'][S.phase];
+  next.classList.toggle('pass', S.chain.length > 0);
   next.disabled = S.phase === PH.GameOver || (net.on && S.active !== net.me) || aiTurn();
   $('btn-undo').disabled = !S.can_undo || net.on;
   renderNet();
@@ -731,6 +769,25 @@ function render() {
   draw();
   renderVictory();
   aiSchedule();
+}
+
+// An open chain: what waits to resolve (last on top) and who may answer now.
+function linkText(l) {
+  const u = i => S.units[i] ? unitName(S.units[i]) : '?';
+  const tgt = () => l.target === TG.Unit ? u(l.tid) : l.target === TG.Leader ? LEADER[l.tid] : l.target === TG.City ? `город (${PNAME[l.tid]})` : 'гекс';
+  switch (l.type) {
+  case T.Attack: return `${u(l.unit)} атакует ${tgt()}`;
+  case T.CastSpell: { const r = S.players[l.player].hand[l.a]; return `${LEADER[l.player]}: ${r ? nameOf(cardOf(r)) : 'заклинание'}`; }
+  case T.LeaderAbility: return `${LEADER[l.player]}: способность`;
+  case T.UnitAbility: return `${u(l.unit)}: способность`;
+  case T.Activate: return `${PNAME[l.player]}: ${nameOf(spellCard(l.card.index))}`;
+  }
+  return '?';
+}
+function chainHtml() {
+  if (!S.chain.length) return '';
+  const links = S.chain.map(l => `<span class="p${l.player}">${esc(linkText(l))}</span>`).join(' ← ');
+  return `<div class="chain">⚡ Цепь: ${links} · отвечает <b class="p${S.active}">${PNAME[S.active]}</b> (или «Пас»)</div>`;
 }
 
 // Game over: a big banner over the board (once per game; "Посмотреть поле" hides it).
@@ -771,7 +828,8 @@ function renderPanel(p) {
     </div>
     <div class="section"><div class="stat"><span>Колода / рука / сброс</span><b>${pl.deck} / ${pl.hand.length} / <a href="#" data-discard="${p}">${pl.discard.length}</a></b></div>
       <div class="stat"><span>Юнитов на поле</span><b>${units}</b></div></div>`;
-  const leaderActs = act && S.phase === PH.Leader && pl.leader_alive;
+  const leaderActs = act && S.phase === PH.Leader && pl.leader_alive && !S.chain.length;
+  if (pl.enchants.length) html += `<div class="section ench-sec"><h4>Чары на столе</h4><div class="ench" id="ench${p}"></div></div>`;
   if (leaderActs && !strip()) html += `<div class="section"><h4>Действия Лидера</h4><div class="actions" id="acts${p}"></div></div>`;
   if (p !== S.active) html += `<div class="section"><h4>Рука (открытая)</h4><div class="mini" id="mini${p}"></div></div>`;
   if (strip()) html += '<div class="more">▾</div>';
@@ -793,6 +851,18 @@ function renderPanel(p) {
       acts.appendChild(b);
     }
   }
+  const ench = $('ench' + p);
+  if (ench) pl.enchants.forEach((r, k) => {
+    const sp = spellCard(r.index), ui = ENCHANT_UI[sp.id];
+    const b = document.createElement('button');
+    const ok = act && enchantCands(k).size > 0;
+    b.className = 'ench-b' + (ok ? '' : ' off') + (mode?.enchant === k && act ? ' on' : '');
+    b.textContent = '✦ ' + nameOf(sp);
+    b.title = ui?.hint ?? '';
+    b.onmouseenter = () => detailCard(r);
+    b.onclick = e => { e.stopPropagation(); if (act) activateEnchant(k); else detailCard(r); };
+    ench.appendChild(b);
+  });
   const mini = $('mini' + p);
   if (mini) pl.hand.forEach(r => {
     const d = document.createElement('div'); const c = cardOf(r);
@@ -802,7 +872,7 @@ function renderPanel(p) {
 }
 
 function canAfford(ref) {
-  if (S.phase !== PH.Leader) return false;
+  if (S.phase !== PH.Leader || S.chain.length) return false;
   const pl = S.players[S.active], c = cardOf(ref);
   if (pl.ap < (ref.kind === 1 ? 1 : (c.ap == null || c.ap < 0 ? 1 : c.ap))) return false;
   if (c.hp && pl.leader_hp <= c.hp) return false;
@@ -1064,7 +1134,11 @@ function logEvents(evs, before) {
     case 16: line = `${who(p, a, S)} лечится на ${v}`; break;
     case 17: line = v > 0 ? `${PNAME[p]}: +${v} Крови` : `${PNAME[p]}: потрачено ${-v} Крови`; break;
     case 19: line = `Гекс перекрашен: ${COLOR_RU[b]}`; break;
-    case 21: line = `Щит заклинаний поглотил заклинание`; break;
+    case 18: line = b === 5 ? `${unitN(S, a)}: дебафф снят` : b === 11 ? `${unitN(S, a)} под Чудом веры` : null; break;
+    case 21: line = a === 0xff ? `${PNAME[p]}: действие сорвалось (цель больше недоступна)` : `Щит заклинаний поглотил заклинание`; break;
+    case 23: line = `⚡ ${PNAME[p]} может ответить`; cls = 'chain'; break;
+    case 24: line = a === 1 ? `${PNAME[p]}: ответ — ${unitN(S, b)}` : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
+    case 25: line = `Цепь разрешена (${a})`; cls = 'chain'; break;
     case 22: line = a === 0xff ? `${unitN(S, b)}: способность` : `${LEADER[p]}: способность`; break;
     }
     if (!line) continue;
@@ -1230,7 +1304,7 @@ canvas.addEventListener('mousemove', e => {
   if (t.key[0] === 'u') detailUnit(+t.key.slice(1));
   else { const p = +t.key.slice(1); $('detail').innerHTML = `<h3>${LEADER[p]} (${PNAME[p]})</h3>❤ ${S.players[p].leader_hp}/15 · 🛡 2\n\n${esc(unitCard(CARDS.units.findIndex(u => u.id === FLEADER_ART[FAC[p]].replace('/', '.'))).text)}`; }
 });
-$('btn-next').onclick = () => doCmd({ type: T.EndPhase });
+$('btn-next').onclick = () => doCmd({ type: S.chain.length ? T.Pass : T.EndPhase });
 $('btn-undo').onclick = undo;
 $('btn-new').onclick = () => {
   if (net.on) { if (confirm('Выйти из сетевой игры?')) location.href = location.pathname; return; }
