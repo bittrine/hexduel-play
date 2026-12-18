@@ -14,6 +14,8 @@ const INT_MIN = -2147483648;
 const MAX_STEPS = 40;                  // commands per phase, a guard against loops
 const GAIN = 15;                       // minimum improvement for a spell or an ability (1.5 material)
 const HAND_INDEX_SPELLS = new Set(['death.unholy_reanimation', 'neutral.salvage', 'nature.call_of_the_wild']);
+// Spells that take two hexes: cell + extra[0] (Wildfire: forest + the hex that burns; Pyroclastic Surge: first two).
+const CELL_PAIR_SPELLS = new Set(['fire.wildfire', 'fire.pyroclastic_surge']);
 const CELLS = 37;
 
 export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
@@ -55,7 +57,9 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
       for (const b of [0, 1, 2, 3]) {
         const base = { type: T.CastSpell, a: h, b };
         if (b === 0) cands.push(base);
-        if (HAND_INDEX_SPELLS.has(id)) {
+        if (CELL_PAIR_SPELLS.has(id)) {
+          if (b === 0) for (let c = 0; c < CELLS; c++) for (let d = 0; d < CELLS; d++) cands.push({ ...base, cell: c, extra: [d, NONE, NONE, NONE] });
+        } else if (HAND_INDEX_SPELLS.has(id)) {
           const n = Math.max(pl.hand.length, pl.discard.length);
           for (let x = 0; x < n; x++) {
             const e = [x, NONE, NONE, NONE];
@@ -121,6 +125,16 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
     return bc && bs - pass >= 1 ? bc : { type: T.Pass };
   }
 
+  // Surtr's Onslaught: pick the hex the pushed unit lands on.
+  function retreat(S) {
+    let bc = null, bs = INT_MIN;
+    for (let c = 0; c < CELLS; c++) {
+      const cmd = { type: T.Push, unit: S.pushes[0], cell: c }, s = score(cmd);
+      if (s !== INT_MIN && (bc === null || s > bs)) { bs = s; bc = cmd; }
+    }
+    return bc ?? { type: T.Push, unit: S.pushes[0], cell: NONE };
+  }
+
   // Open PM to pay IM when a card in hand needs it, then go back to summoning.
   function unlock(S) {
     const pl = S.players[S.active];
@@ -176,6 +190,7 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
   function next() {
     const S = state();
     if (S.chain?.length) return respond(S);
+    if (S.pushes?.length) return retreat(S);
     const key = `${S.turn}/${S.phase}`;
     if (key !== phaseKey) { phaseKey = key; st = 0; steps = 0; done = new Set(); }
     const states = MACHINE[S.phase] ?? [];

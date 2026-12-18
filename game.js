@@ -1,17 +1,18 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v38';
-import { makeAI } from './ai.js?v=v38';
-import { makeSFX, makeFX } from './fx.js?v=v38';
+import createHexduel from './hexduel.js?v=v39';
+import { makeAI } from './ai.js?v=v39';
+import { makeSFX, makeFX } from './fx.js?v=v39';
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v38')).json();
+const CARDS = await (await fetch('cards.json?v=v39')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
 const T = { EndPhase: 0, Mine: 1, LeaderMove: 2, Summon: 3, Alchemy: 4, Ritual: 5, UnlockPm: 6,
-            CastSpell: 7, MoveUnit: 8, Attack: 9, LeaderAbility: 10, UnitAbility: 11, Activate: 12, Pass: 13 };
+            CastSpell: 7, MoveUnit: 8, Attack: 9, LeaderAbility: 10, UnitAbility: 11, Activate: 12, Pass: 13,
+            Push: 14 };
 const AB = { Scorch: 0, RaiseDead: 1, Bloodletting: 2, Desecrate: 3, Execute: 4,
              Treewalker: 5, Overgrowth: 6, Bless: 7, Consecrate: 8, BarrowCall: 9 };
 // Factions (hexduel::Faction) playable in the prototype.
@@ -108,6 +109,13 @@ const DRAFT_ORDER = [0, 1, 1, 0, 0, 1, 1, 0];
 const SPELL_UI = {
   'fire.flame_touch': { pick: 'target' }, 'fire.fireball': { pick: 'target', splash: true },
   'fire.cinder_trap': { pick: 'cell' }, 'fire.fury_of_flame': { pick: 'target' },
+  'fire.flame_lance': { pick: 'cell' },
+  'fire.flame_burst': { pick: 'cell' }, 'fire.meteor_strike': { pick: 'cell' }, 'fire.magma_lock': { pick: 'cell' },
+  'fire.purging_flames': { pick: 'cell' }, 'fire.flame_barrier': { pick: 'none' },
+  'fire.cremation': { pick: 'target' }, 'fire.blazing_speed': { pick: 'target' }, 'fire.friendly_fire': { pick: 'target' },
+  'fire.phoenix_ash': { pick: 'target' },
+  'fire.wildfire': { pick: 'cell2', first: 'Лес в R2, откуда пойдёт пламя', second: 'гекс цепи, который станет Выжженной землёй' },
+  'fire.pyroclastic_surge': { pick: 'cell2', first: 'первый гекс линии (R4)', second: 'второй гекс: задаёт направление' },
   'fire.stoke_the_embers': { pick: 'target' }, 'fire.combustion': { pick: 'target' },
   'fire.searing_ash': { pick: 'target' }, 'fire.cinder_barrage': { pick: 'cells', max: 4 },
   'death.blood_sacrifice': { pick: 'target', opt: { label: 'Цвет IM за T2', choices: COLORS.map((c, i) => [COLOR_RU[i], i]) } },
@@ -351,7 +359,7 @@ function detailCard(ref, extra = '') {
   const html = `<h3>${nameOf(c)} <span class="mana">${costHtml(c)}</span></h3>${esc(head)}${extra}\n\n${esc(c.text)}`;
   for (const d of document.querySelectorAll('.detail')) d.innerHTML = html;
 }
-const TRIG = [[1, 'Железные Корни'], [2, 'Божественный щит'], [4, 'Эгида Рассвета'], [8, 'Божественное вмешательство']];
+const TRIG = [[1, 'Железные Корни'], [2, 'Божественный щит'], [4, 'Эгида Рассвета'], [8, 'Божественное вмешательство'], [16, 'Пепел Феникса']];
 const TRIG_ICON = { 1: '⛓', 2: '🛡', 4: '☀', 8: '✟' };
 function detailUnit(i) {
   const u = S.units[i];
@@ -602,6 +610,18 @@ function castSpell(h, b, extra) {
     if (tryCmd(c) !== 0) return fail(c);
     return setMode({ prompt: `${name}: применить?`, cands: new Map(), hand: h, opts: [['Применить', () => doCmd(c)]] });
   }
+  case 'cell2': {                    // Command.cell, then extra[0]
+    const pair = (c, d) => ({ ...base, cell: c, extra: [d, NONE, NONE, NONE] });
+    if (extra?.length) {
+      const c = extra[0], cands = new Map();
+      for (let d = 0; d < GEO.length; d++) if (tryCmd(pair(c, d)) === 0) cands.set(keyOf('g', d), pair(c, d));
+      return setMode({ prompt: `${name}: ${ui.second}`, cands, hand: h });
+    }
+    const cands = new Map();
+    for (let c = 0; c < GEO.length; c++)
+      for (let d = 0; d < GEO.length; d++) if (tryCmd(pair(c, d)) === 0) { cands.set(keyOf('g', c), pair(c, d)); break; }
+    return setMode({ prompt: `${name}: ${ui.first}`, cands, hand: h, onPick: k => castSpell(h, b, [+k.slice(1)]) });
+  }
   case 'colour':
     return setMode({ prompt: `${name}: выберите цвет`, cands: new Map(), hand: h,
       opts: COLORS.map((_, i) => [COLOR_RU[i], () => doCmd({ ...base, b: i })]) });
@@ -814,7 +834,7 @@ function render() {
   const next = $('btn-next');
   next.textContent = S.chain.length ? 'Пас ▶' : ['К движению ▶', 'К бою ▶', 'Закончить ход ▶', '—'][S.phase];
   next.classList.toggle('pass', S.chain.length > 0);
-  next.disabled = S.phase === PH.GameOver || (net.on && S.active !== net.me) || aiTurn();
+  next.disabled = S.phase === PH.GameOver || (net.on && S.active !== net.me) || aiTurn() || S.pushes.length > 0;
   $('btn-undo').disabled = !S.can_undo || net.on;
   renderNet();
   $('mobacts').classList.add('hidden');                    // phone: leader actions strip, filled by renderPanel
@@ -823,6 +843,15 @@ function render() {
   draw();
   renderVictory();
   aiSchedule();
+  pushPrompt();
+}
+
+// Surtr's Onslaught left a unit more than one way out: its owner picks the hex.
+function pushPrompt() {
+  if (!S.pushes.length || aiTurn() || (net.on && S.active !== net.me) || mode?.push) return;
+  const u = S.pushes[0];
+  setMode({ push: true, prompt: `Натиск Сурта: куда отступает ${unitName(S.units[u])}`,
+    cands: cellsFor(c => ({ type: T.Push, unit: u, cell: c })), selected: keyOf('u', u) });
 }
 
 // An open chain: what waits to resolve (last on top) and who may answer now.
@@ -873,7 +902,7 @@ function renderPanel(p) {
     <div class="stat"><span>Город</span><b>${pl.city_hp}/20</b></div>
     <div class="stat"><span>AP</span><b>${act ? pl.ap : '–'}</b></div>
     ${pl.faction === F.Death ? `<div class="stat"><span>Кровь (всего)</span><b>${pl.blood_pool} (на Личе ${pl.lich_blood})</b></div>` : ''}
-    ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}
+    ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}${pl.flame_barrier ? '<div>🔥 Огненный барьер на Пироманте</div>' : ''}
     <div class="section mana-sec"><h4>Мана</h4>
       <div class="mana">IM ${COLORS.map((c, i) => `<span class="pip im ${c}">${pl.im[i]}</span>`).join('')}</div>
       <div class="mana">PM ${COLORS.map((c, i) => `<span class="pip pm ${c}">${pl.pm[i]}</span>`).join('')}
@@ -1017,6 +1046,7 @@ function draw() {
     if (t.source) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, y - s * 0.86); ctx.lineTo(x + s * 0.1, y - s * 0.72); ctx.lineTo(x, y - s * 0.58); ctx.lineTo(x - s * 0.1, y - s * 0.72); ctx.closePath(); ctx.fill(); ctx.stroke(); }
     if (t.trap) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🔥', x - s * 0.55, y + s * 0.55); }
+    if (t.magma) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🌋' + t.magma, x + s * 0.5, y + s * 0.55); }
     const key = keyOf('g', c);
     if (hl.has(key) || (t.kind === 2 && hl.has(keyOf('c', t.owner)))) {
       hexPath(x, y, s * 0.9); ctx.fillStyle = '#ffd45c40'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45c'; ctx.stroke();
@@ -1191,7 +1221,8 @@ function logEvents(evs, before) {
     case 17: line = v > 0 ? `${PNAME[p]}: +${v} Крови` : `${PNAME[p]}: потрачено ${-v} Крови`; break;
     case 19: line = `Гекс перекрашен: ${COLOR_RU[b]}`; break;
     case 18: line = b === 5 ? `${unitN(S, a)}: дебафф снят` : b === 11 ? `${unitN(S, a)} под Чудом веры`
-      : b === 12 ? `${unitN(S, a)} очарован (3 хода)` : b === 13 ? `${unitN(S, a)}: чары спали` : null; break;
+      : b === 12 ? `${unitN(S, a)} очарован (3 хода)` : b === 13 ? `${unitN(S, a)}: чары спали`
+      : b === 14 ? `${unitN(S, a)} восстаёт из пепла` : b === 15 ? `${LEADER[p]}: сработал Огненный барьер` : null; break;
     case 21: line = a === 0xff ? `${PNAME[p]}: действие сорвалось (цель больше недоступна)` : `Щит заклинаний поглотил заклинание`; break;
     case 23: line = `⚡ ${PNAME[p]} может ответить`; cls = 'chain'; break;
     case 24: line = a === 1 ? `${PNAME[p]}: ответ — ${unitN(S, b)}` : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
