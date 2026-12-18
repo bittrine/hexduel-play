@@ -15,7 +15,8 @@ const MAX_STEPS = 40;                  // commands per phase, a guard against lo
 const GAIN = 15;                       // minimum improvement for a spell or an ability (1.5 material)
 const HAND_INDEX_SPELLS = new Set(['death.unholy_reanimation', 'neutral.salvage', 'nature.call_of_the_wild', 'death.blood_harvest']);
 // Spells that take two hexes: cell + extra[0] (Wildfire: forest + the hex that burns; Pyroclastic Surge: first two).
-const CELL_PAIR_SPELLS = new Set(['fire.wildfire', 'fire.pyroclastic_surge']);
+const CELL_PAIR_SPELLS = new Set(['fire.wildfire', 'fire.pyroclastic_surge', 'nature.living_bridge', 'nature.bramble_wall',
+  'nature.rushing_creek']);
 const CELLS = 37;
 
 export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
@@ -57,7 +58,7 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
       for (const b of [0, 1, 2, 3]) {
         const base = { type: T.CastSpell, a: h, b };
         if (b === 0) cands.push(base);
-        if (id === 'death.blood_ritual') {                // sacrifice + who takes the Blood (the Lich, or a unit)
+        if (id === 'death.blood_ritual' || id === 'nature.symbiosis') {   // a unit + a second own unit (or the Lich)
           if (b === 0) S.units.forEach((u, i) => {
             if (!u.alive || u.owner !== S.active) return;
             for (const to of [NONE, ...S.units.map((v, j) => j).filter(j => S.units[j].alive && S.units[j].owner === S.active && j !== i)])

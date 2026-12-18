@@ -1,12 +1,12 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v40';
-import { makeAI } from './ai.js?v=v40';
-import { makeSFX, makeFX } from './fx.js?v=v40';
+import createHexduel from './hexduel.js?v=v41';
+import { makeAI } from './ai.js?v=v41';
+import { makeSFX, makeFX } from './fx.js?v=v41';
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v40')).json();
+const CARDS = await (await fetch('cards.json?v=v41')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -125,7 +125,7 @@ const SPELL_UI = {
   'death.unholy_reanimation': { pick: 'discard', then: 'cell', opt: { label: 'Оплата', choices: [['IM', 0], ['2 Крови', 1]] } },
   'death.plague': { pick: 'target' },
   'death.charnel_ground': { pick: 'none' }, 'death.eclipse': { pick: 'none' },
-  'death.blood_ritual': { pick: 'ritual' }, 'death.blood_harvest': { pick: 'harvest' },
+  'death.blood_ritual': { pick: 'pair', leader: true, first: 'кого принести в жертву', second: 'кому Кровь (юнит Смерти или Лич)' }, 'death.blood_harvest': { pick: 'harvest' },
   'death.blood_transfusion': { pick: 'transfusion', opt: { label: 'Режим', choices: [['ХП Лич → Гаргулья', 0],
     ['ХП Гаргулья → Лич', 3], ['ХП Лича в Кровь', 1], ['Кровь на юнита / на Лича, +3 ХП', 2]] } },
   'death.sanguine_severance': { pick: 'target' }, 'death.hemorrhage': { pick: 'targets', max: 4 },
@@ -139,6 +139,15 @@ const SPELL_UI = {
   'neutral.salvage': { pick: 'discard' }, 'neutral.arcane_focus': { pick: 'none' },
   'neutral.dispel': { pick: 'target', opt: { label: 'Снять', choices: [['баффы', 0], ['дебаффы', 1]] } },
   'neutral.spell_shield': { pick: 'target' },
+  'nature.roots_of_renewal': { pick: 'cell' }, 'nature.barkskin': { pick: 'target' },
+  'nature.living_bridge': { pick: 'cell2', first: 'первый гекс Леса/Реки (R3)', second: 'второй гекс: станет соседним' },
+  'nature.unsleeping_grove': { pick: 'target' },
+  'nature.bramble_wall': { pick: 'cell2', first: 'первый пустой гекс (R2)', second: 'соседний гекс' },
+  'nature.rushing_creek': { pick: 'cell2', first: 'первый гекс (R2)', second: 'соседний гекс' },
+  'nature.predators_scent': { pick: 'target' },
+  'nature.symbiosis': { pick: 'pair', first: 'первый союзник (R2)', second: 'второй союзник' },
+  'nature.stampede_of_the_wilds': { pick: 'none' }, 'nature.deluge': { pick: 'cell' },
+  'nature.primal_fury': { pick: 'target' }, 'nature.gaias_wrath': { pick: 'none' },
   'nature.snaring_roots': { pick: 'none' }, 'nature.natures_thorns': { pick: 'target' },
   'nature.strangling_vines': { pick: 'target' }, 'nature.roots_of_iron': { pick: 'target' },
   'nature.call_of_the_wild': { pick: 'hand-cell' }, 'nature.wild_growth': { pick: 'target' },
@@ -367,7 +376,7 @@ function detailCard(ref, extra = '') {
   const html = `<h3>${nameOf(c)} <span class="mana">${costHtml(c)}</span></h3>${esc(head)}${extra}\n\n${esc(c.text)}`;
   for (const d of document.querySelectorAll('.detail')) d.innerHTML = html;
 }
-const TRIG = [[1, 'Железные Корни'], [2, 'Божественный щит'], [4, 'Эгида Рассвета'], [8, 'Божественное вмешательство'], [16, 'Пепел Феникса'], [32, 'Сосуд праха'], [64, 'Могильная привязь']];
+const TRIG = [[1, 'Железные Корни'], [2, 'Божественный щит'], [4, 'Эгида Рассвета'], [8, 'Божественное вмешательство'], [16, 'Пепел Феникса'], [32, 'Сосуд праха'], [64, 'Могильная привязь'], [128, 'Дубовая кора'], [256, 'Симбиоз']];
 const TRIG_ICON = { 1: '⛓', 2: '🛡', 4: '☀', 8: '✟' };
 function detailUnit(i) {
   const u = S.units[i];
@@ -389,6 +398,9 @@ function detailUnit(i) {
   if (u.stun) st.push('Оглушён');
   if (u.charm) st.push(`Очарован Гулем (${u.charm})`);
   if (u.sentence) st.push('Смертный приговор: погибнет в конце хода');
+  if (u.grove === 1) st.push('Недремлющая Чаща: атакует без тапа');
+  if (u.fury) st.push('Первобытная ярость: Таран бесплатно, 6 урона');
+  if (u.scent) st.push('Запах Жертвы: Природа +2 к движению к нему');
   if (u.sick) st.push('призван в этот ход');
   if (u.tapped) st.push('атаковал');
   if (u.moved) st.push('ходил');
@@ -631,16 +643,23 @@ function castSpell(h, b, extra) {
       for (let d = 0; d < GEO.length; d++) if (tryCmd(pair(c, d)) === 0) { cands.set(keyOf('g', c), pair(c, d)); break; }
     return setMode({ prompt: `${name}: ${ui.first}`, cands, hand: h, onPick: k => castSpell(h, b, [+k.slice(1)]) });
   }
-  case 'ritual': {                   // the sacrifice, then who takes its Blood (a Death unit or the Lich)
+  case 'pair': {                     // a unit target, then a second own unit (or own Leader) in extra[0]
     if (extra?.length) {
       const c0 = extra[0], cands = new Map();
       const add = (k, to) => { const c = { ...c0, extra: [to, NONE, NONE, NONE] }; if (tryCmd(c) === 0) cands.set(k, c); };
-      add(keyOf('l', S.active), NONE);
+      if (ui.leader) add(keyOf('l', S.active), NONE);
       S.units.forEach((u, i) => { if (u.alive && u.owner === S.active) add(keyOf('u', i), i); });
-      return setMode({ prompt: `${name}: кому Кровь (юнит Смерти или Лич)`, cands, hand: h, selected: keyOf('u', c0.tid) });
+      return setMode({ prompt: `${name}: ${ui.second}`, cands, hand: h, selected: keyOf('u', c0.tid) });
     }
-    const cands = targetsFor((t, id) => ({ ...base, target: t, tid: id }));
-    return setMode({ prompt: `${name}: кого принести в жертву`, cands, hand: h, onPick: (k, c) => castSpell(h, b, [c]) });
+    const cands = new Map();
+    S.units.forEach((u, i) => {
+      if (!u.alive) return;
+      const c = { ...base, target: TG.Unit, tid: i };
+      const ok = (ui.leader && tryCmd({ ...c, extra: [NONE, NONE, NONE, NONE] }) === 0) ||
+        S.units.some((v, j) => v.alive && j !== i && tryCmd({ ...c, extra: [j, NONE, NONE, NONE] }) === 0);
+      if (ok) cands.set(keyOf('u', i), c);
+    });
+    return setMode({ prompt: `${name}: ${ui.first}`, cands, hand: h, onPick: (k, c) => castSpell(h, b, [c]) });
   }
   case 'transfusion': {              // Command.b = mode; extra[0] = amount (as much as fits; 1–3 asked for mode 1)
     const amt = b === 1 ? 1 : 5;
@@ -1119,6 +1138,13 @@ function draw() {
       ctx.beginPath(); ctx.moveTo(x, y - s * 0.86); ctx.lineTo(x + s * 0.1, y - s * 0.72); ctx.lineTo(x, y - s * 0.58); ctx.lineTo(x - s * 0.1, y - s * 0.72); ctx.closePath(); ctx.fill(); ctx.stroke(); }
     if (t.trap) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🔥', x - s * 0.55, y + s * 0.55); }
     if (t.magma) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🌋' + t.magma, x + s * 0.5, y + s * 0.55); }
+    const mk = [t.bramble && '🌿' + t.bramble, t.flooded && '💧' + t.flooded, t.bridge && '🌉'].filter(Boolean).join(' ');
+    if (mk) {
+      ctx.font = `bold ${s * 0.3}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const w = ctx.measureText(mk).width + s * 0.16, yy = y + s * 0.72;
+      ctx.fillStyle = 'rgba(0,0,0,.65)'; ctx.beginPath(); ctx.roundRect(x - w / 2, yy - s * 0.2, w, s * 0.4, s * 0.2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.fillText(mk, x, yy); ctx.textBaseline = 'alphabetic';
+    }
     const key = keyOf('g', c);
     if (hl.has(key) || (t.kind === 2 && hl.has(keyOf('c', t.owner)))) {
       hexPath(x, y, s * 0.9); ctx.fillStyle = '#ffd45c40'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45c'; ctx.stroke();
@@ -1296,7 +1322,8 @@ function logEvents(evs, before) {
       : b === 12 ? `${unitN(S, a)} очарован (3 хода)` : b === 13 ? `${unitN(S, a)}: чары спали`
       : b === 14 ? `${unitN(S, a)} восстаёт из пепла` : b === 15 ? `${LEADER[p]}: сработал Огненный барьер`
       : b === 16 ? `${unitN(S, a)}: Могильная привязь возвращает урон` : b === 17 ? `${unitN(S, a)}: приговор исполнен`
-      : b === 18 ? `${unitN(S, a)} приговорён` : null; break;
+      : b === 18 ? `${unitN(S, a)} приговорён` : b === 19 ? `${unitN(S, a)}: Дубовая кора поглотила урон`
+      : b === 20 ? `${unitN(S, a)}: Симбиоз делит урон` : null; break;
     case 21: line = a === 0xff ? `${PNAME[p]}: действие сорвалось (цель больше недоступна)` : `Щит заклинаний поглотил заклинание`; break;
     case 23: line = `⚡ ${PNAME[p]} может ответить`; cls = 'chain'; break;
     case 24: line = a === 1 ? `${PNAME[p]}: ответ — ${unitN(S, b)}` : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
