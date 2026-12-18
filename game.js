@@ -1,12 +1,12 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v41';
-import { makeAI } from './ai.js?v=v41';
-import { makeSFX, makeFX } from './fx.js?v=v41';
+import createHexduel from './hexduel.js?v=v42';
+import { makeAI } from './ai.js?v=v42';
+import { makeSFX, makeFX } from './fx.js?v=v42';
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v41')).json();
+const CARDS = await (await fetch('cards.json?v=v42')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -139,6 +139,9 @@ const SPELL_UI = {
   'neutral.salvage': { pick: 'discard' }, 'neutral.arcane_focus': { pick: 'none' },
   'neutral.dispel': { pick: 'target', opt: { label: 'Снять', choices: [['баффы', 0], ['дебаффы', 1]] } },
   'neutral.spell_shield': { pick: 'target' },
+  'light.vow_of_martyrdom': { pick: 'target' }, 'light.guardians_ward': { pick: 'target' },
+  'light.retribution': { pick: 'target' }, 'light.purifying_flame': { pick: 'target' },
+  'light.pilgrims_path': { pick: 'target' }, 'light.sanctuary': { pick: 'cell' },
   'nature.roots_of_renewal': { pick: 'cell' }, 'nature.barkskin': { pick: 'target' },
   'nature.living_bridge': { pick: 'cell2', first: 'первый гекс Леса/Реки (R3)', second: 'второй гекс: станет соседним' },
   'nature.unsleeping_grove': { pick: 'target' },
@@ -376,7 +379,8 @@ function detailCard(ref, extra = '') {
   const html = `<h3>${nameOf(c)} <span class="mana">${costHtml(c)}</span></h3>${esc(head)}${extra}\n\n${esc(c.text)}`;
   for (const d of document.querySelectorAll('.detail')) d.innerHTML = html;
 }
-const TRIG = [[1, 'Железные Корни'], [2, 'Божественный щит'], [4, 'Эгида Рассвета'], [8, 'Божественное вмешательство'], [16, 'Пепел Феникса'], [32, 'Сосуд праха'], [64, 'Могильная привязь'], [128, 'Дубовая кора'], [256, 'Симбиоз']];
+const TRIG = [[1, 'Железные Корни'], [2, 'Божественный щит'], [4, 'Эгида Рассвета'], [8, 'Божественное вмешательство'], [16, 'Пепел Феникса'], [32, 'Сосуд праха'], [64, 'Могильная привязь'], [128, 'Дубовая кора'], [256, 'Симбиоз'],
+  [512, 'Обет Мученика'], [1024, 'Оберег Стража'], [2048, 'Воздаяние']];
 const TRIG_ICON = { 1: '⛓', 2: '🛡', 4: '☀', 8: '✟' };
 function detailUnit(i) {
   const u = S.units[i];
@@ -993,7 +997,7 @@ function renderPanel(p) {
     <div class="stat"><span>Город</span><b>${pl.city_hp}/20</b></div>
     <div class="stat"><span>AP</span><b>${act ? pl.ap : '–'}</b></div>
     ${pl.faction === F.Death ? `<div class="stat"><span>Кровь (всего)</span><b>${pl.blood_pool} (на Личе ${pl.lich_blood})</b></div>` : ''}
-    ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}${pl.flame_barrier ? '<div>🔥 Огненный барьер на Пироманте</div>' : ''}${pl.charnel ? '<div>⚰ Костница (Кровь ≥ 3)</div>' : ''}${pl.eclipse ? '<div>🌑 Вечное затмение (Кровь ≥ 4)</div>' : ''}${pl.cheap_raise ? '<div>⚰ Поднять мёртвого: только AP</div>' : ''}
+    ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}${pl.flame_barrier ? '<div>🔥 Огненный барьер на Пироманте</div>' : ''}${pl.charnel ? '<div>⚰ Костница (Кровь ≥ 3)</div>' : ''}${pl.eclipse ? '<div>🌑 Вечное затмение (Кровь ≥ 4)</div>' : ''}${pl.cheap_raise ? '<div>⚰ Поднять мёртвого: только AP</div>' : ''}${pl.sanctuary ? `<div>⛨ Святилище: +2 DEF союзникам в зоне (${pl.sanctuary})</div>` : ''}
     <div class="section mana-sec"><h4>Мана</h4>
       <div class="mana">IM ${COLORS.map((c, i) => `<span class="pip im ${c}">${pl.im[i]}</span>`).join('')}</div>
       <div class="mana">PM ${COLORS.map((c, i) => `<span class="pip pm ${c}">${pl.pm[i]}</span>`).join('')}
@@ -1138,7 +1142,8 @@ function draw() {
       ctx.beginPath(); ctx.moveTo(x, y - s * 0.86); ctx.lineTo(x + s * 0.1, y - s * 0.72); ctx.lineTo(x, y - s * 0.58); ctx.lineTo(x - s * 0.1, y - s * 0.72); ctx.closePath(); ctx.fill(); ctx.stroke(); }
     if (t.trap) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🔥', x - s * 0.55, y + s * 0.55); }
     if (t.magma) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🌋' + t.magma, x + s * 0.5, y + s * 0.55); }
-    const mk = [t.bramble && '🌿' + t.bramble, t.flooded && '💧' + t.flooded, t.bridge && '🌉'].filter(Boolean).join(' ');
+    const sanct = S.players.map(q => q.sanctuary && q.sanctuary_cell === c ? '⛨' + q.sanctuary : '').join('');
+    const mk = [t.bramble && '🌿' + t.bramble, t.flooded && '💧' + t.flooded, t.bridge && '🌉', sanct].filter(Boolean).join(' ');
     if (mk) {
       ctx.font = `bold ${s * 0.3}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const w = ctx.measureText(mk).width + s * 0.16, yy = y + s * 0.72;
@@ -1323,7 +1328,7 @@ function logEvents(evs, before) {
       : b === 14 ? `${unitN(S, a)} восстаёт из пепла` : b === 15 ? `${LEADER[p]}: сработал Огненный барьер`
       : b === 16 ? `${unitN(S, a)}: Могильная привязь возвращает урон` : b === 17 ? `${unitN(S, a)}: приговор исполнен`
       : b === 18 ? `${unitN(S, a)} приговорён` : b === 19 ? `${unitN(S, a)}: Дубовая кора поглотила урон`
-      : b === 20 ? `${unitN(S, a)}: Симбиоз делит урон` : null; break;
+      : b === 20 ? `${unitN(S, a)}: Симбиоз делит урон` : b === 21 ? `${unitN(S, a)}: Воздаяние` : null; break;
     case 21: line = a === 0xff ? `${PNAME[p]}: действие сорвалось (цель больше недоступна)` : `Щит заклинаний поглотил заклинание`; break;
     case 23: line = `⚡ ${PNAME[p]} может ответить`; cls = 'chain'; break;
     case 24: line = a === 1 ? `${PNAME[p]}: ответ — ${unitN(S, b)}` : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
