@@ -76,6 +76,8 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
       const base = { type: T.LeaderAbility, a, b };
       cands.push(base, ...targets(S, base));
     }
+    const dis = S.players[S.active].discard.length;   // Barrow Call: a discard card back to hand / into the deck
+    for (let x = 0; x < dis; x++) for (const b of [0, 1]) cands.push({ type: T.LeaderAbility, a: 9, b, extra: [x, NONE, NONE, NONE] });
     S.units.forEach((u, i) => {                     // Execute names the Reaper as `unit`
       if (u.alive && u.owner === S.active)
         S.units.forEach((v, j) => { if (v.alive && v.owner !== S.active) cands.push({ type: T.LeaderAbility, a: 4, unit: i, target: TG.Unit, tid: j }); });
@@ -88,6 +90,10 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
       if (!u.alive || u.owner !== S.active || u.elemental) return;
       const base = { type: T.UnitAbility, unit: i };
       cands.push(base, ...targets(S, base));
+      if (S.phase === 2)                               // target + landing hex (Relentless Pursuit)
+        S.units.forEach((t, tid) => {
+          if (t.alive && t.owner !== S.active) for (let c = 0; c < CELLS; c++) cands.push({ ...base, target: TG.Unit, tid, cell: c });
+        });
     });
     return best(cands, GAIN);
   }

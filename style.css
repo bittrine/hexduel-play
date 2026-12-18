@@ -22,6 +22,19 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 .draft-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 12px 0; }
 .draft-sides h3 { margin: 4px 0; }
 
+/* deck builder */
+#deck { padding: 16px 24px; }
+#deck h1 small { font-size: 14px; font-weight: normal; margin-left: 8px; }
+#deck-body h4 { margin: 10px 0 4px; color: var(--dim); font-weight: normal; }
+#deck-body h4 b { color: var(--text); }
+#deck-body .card:not(.in) { opacity: .35; }
+#deck-body .card.in { outline: 2px solid var(--accent); }
+#deck-status b.bad { color: #e55; }
+#deck .detail { position: sticky; top: 8px; }
+#deck-body .card { position: relative; }
+#deck-body .copy-stats { position: absolute; left: 2px; right: 2px; top: 26px; font-size: 10px; text-align: center; background: rgba(0,0,0,.65); border-radius: 4px; }
+@media (max-width: 760px), (max-aspect-ratio: 4/5) { #deck { padding: 8px; } #deck-body .cards .card { width: 74px; height: 111px; } #deck-body .copy-stats { top: 20px; font-size: 9px; } }
+
 /* game layout */
 #game { display: flex; flex-direction: column; height: 100vh; }
 #topbar { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
