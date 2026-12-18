@@ -13,7 +13,7 @@
 const INT_MIN = -2147483648;
 const MAX_STEPS = 40;                  // commands per phase, a guard against loops
 const GAIN = 15;                       // minimum improvement for a spell or an ability (1.5 material)
-const HAND_INDEX_SPELLS = new Set(['death.unholy_reanimation', 'neutral.salvage', 'nature.call_of_the_wild']);
+const HAND_INDEX_SPELLS = new Set(['death.unholy_reanimation', 'neutral.salvage', 'nature.call_of_the_wild', 'death.blood_harvest']);
 // Spells that take two hexes: cell + extra[0] (Wildfire: forest + the hex that burns; Pyroclastic Surge: first two).
 const CELL_PAIR_SPELLS = new Set(['fire.wildfire', 'fire.pyroclastic_surge']);
 const CELLS = 37;
@@ -57,7 +57,20 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
       for (const b of [0, 1, 2, 3]) {
         const base = { type: T.CastSpell, a: h, b };
         if (b === 0) cands.push(base);
-        if (CELL_PAIR_SPELLS.has(id)) {
+        if (id === 'death.blood_ritual') {                // sacrifice + who takes the Blood (the Lich, or a unit)
+          if (b === 0) S.units.forEach((u, i) => {
+            if (!u.alive || u.owner !== S.active) return;
+            for (const to of [NONE, ...S.units.map((v, j) => j).filter(j => S.units[j].alive && S.units[j].owner === S.active && j !== i)])
+              cands.push({ ...base, target: TG.Unit, tid: i, extra: [to, NONE, NONE, NONE] });
+          });
+        } else if (id === 'death.blood_transfusion') {   // mode b; amount in extra[0]
+          for (const n of b === 1 ? [1, 2, 3] : [5]) cands.push(...targets(S, { ...base, extra: [n, NONE, NONE, NONE] }));
+        } else if (id === 'death.hemorrhage') {          // all the damage into one enemy
+          if (b === 0) {
+            S.units.forEach((u, i) => { if (u.alive && u.owner !== S.active) cands.push({ ...base, extra: [i, NONE, NONE, NONE] }); });
+            cands.push({ ...base, extra: [0x80 | (1 - S.active), NONE, NONE, NONE] });
+          }
+        } else if (CELL_PAIR_SPELLS.has(id)) {
           if (b === 0) for (let c = 0; c < CELLS; c++) for (let d = 0; d < CELLS; d++) cands.push({ ...base, cell: c, extra: [d, NONE, NONE, NONE] });
         } else if (HAND_INDEX_SPELLS.has(id)) {
           const n = Math.max(pl.hand.length, pl.discard.length);

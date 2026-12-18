@@ -1,12 +1,12 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v39';
-import { makeAI } from './ai.js?v=v39';
-import { makeSFX, makeFX } from './fx.js?v=v39';
+import createHexduel from './hexduel.js?v=v40';
+import { makeAI } from './ai.js?v=v40';
+import { makeSFX, makeFX } from './fx.js?v=v40';
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v39')).json();
+const CARDS = await (await fetch('cards.json?v=v40')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -124,6 +124,14 @@ const SPELL_UI = {
   'death.crimson_tide': { pick: 'target' }, 'death.corpse_explosion': { pick: 'target' },
   'death.unholy_reanimation': { pick: 'discard', then: 'cell', opt: { label: 'Оплата', choices: [['IM', 0], ['2 Крови', 1]] } },
   'death.plague': { pick: 'target' },
+  'death.charnel_ground': { pick: 'none' }, 'death.eclipse': { pick: 'none' },
+  'death.blood_ritual': { pick: 'ritual' }, 'death.blood_harvest': { pick: 'harvest' },
+  'death.blood_transfusion': { pick: 'transfusion', opt: { label: 'Режим', choices: [['ХП Лич → Гаргулья', 0],
+    ['ХП Гаргулья → Лич', 3], ['ХП Лича в Кровь', 1], ['Кровь на юнита / на Лича, +3 ХП', 2]] } },
+  'death.sanguine_severance': { pick: 'target' }, 'death.hemorrhage': { pick: 'targets', max: 4 },
+  'death.essence_siphon': { pick: 'target' }, 'death.entropic_decay': { pick: 'target' },
+  'death.vessel_of_ash': { pick: 'target' }, 'death.grave_tether': { pick: 'target' },
+  'death.death_sentence': { pick: 'target' },
   'neutral.summon_elemental': { pick: 'cell' },
   'neutral.mana_conversion': { pick: 'colour' }, 'neutral.mana_surge': { pick: 'colour' },
   'neutral.crystallize': { pick: 'colour' },
@@ -359,7 +367,7 @@ function detailCard(ref, extra = '') {
   const html = `<h3>${nameOf(c)} <span class="mana">${costHtml(c)}</span></h3>${esc(head)}${extra}\n\n${esc(c.text)}`;
   for (const d of document.querySelectorAll('.detail')) d.innerHTML = html;
 }
-const TRIG = [[1, 'Железные Корни'], [2, 'Божественный щит'], [4, 'Эгида Рассвета'], [8, 'Божественное вмешательство'], [16, 'Пепел Феникса']];
+const TRIG = [[1, 'Железные Корни'], [2, 'Божественный щит'], [4, 'Эгида Рассвета'], [8, 'Божественное вмешательство'], [16, 'Пепел Феникса'], [32, 'Сосуд праха'], [64, 'Могильная привязь']];
 const TRIG_ICON = { 1: '⛓', 2: '🛡', 4: '☀', 8: '✟' };
 function detailUnit(i) {
   const u = S.units[i];
@@ -380,6 +388,7 @@ function detailUnit(i) {
   if (u.root) st.push('Корни');
   if (u.stun) st.push('Оглушён');
   if (u.charm) st.push(`Очарован Гулем (${u.charm})`);
+  if (u.sentence) st.push('Смертный приговор: погибнет в конце хода');
   if (u.sick) st.push('призван в этот ход');
   if (u.tapped) st.push('атаковал');
   if (u.moved) st.push('ходил');
@@ -621,6 +630,69 @@ function castSpell(h, b, extra) {
     for (let c = 0; c < GEO.length; c++)
       for (let d = 0; d < GEO.length; d++) if (tryCmd(pair(c, d)) === 0) { cands.set(keyOf('g', c), pair(c, d)); break; }
     return setMode({ prompt: `${name}: ${ui.first}`, cands, hand: h, onPick: k => castSpell(h, b, [+k.slice(1)]) });
+  }
+  case 'ritual': {                   // the sacrifice, then who takes its Blood (a Death unit or the Lich)
+    if (extra?.length) {
+      const c0 = extra[0], cands = new Map();
+      const add = (k, to) => { const c = { ...c0, extra: [to, NONE, NONE, NONE] }; if (tryCmd(c) === 0) cands.set(k, c); };
+      add(keyOf('l', S.active), NONE);
+      S.units.forEach((u, i) => { if (u.alive && u.owner === S.active) add(keyOf('u', i), i); });
+      return setMode({ prompt: `${name}: кому Кровь (юнит Смерти или Лич)`, cands, hand: h, selected: keyOf('u', c0.tid) });
+    }
+    const cands = targetsFor((t, id) => ({ ...base, target: t, tid: id }));
+    return setMode({ prompt: `${name}: кого принести в жертву`, cands, hand: h, onPick: (k, c) => castSpell(h, b, [c]) });
+  }
+  case 'transfusion': {              // Command.b = mode; extra[0] = amount (as much as fits; 1–3 asked for mode 1)
+    const amt = b === 1 ? 1 : 5;
+    const cands = targetsFor((t, id) => ({ ...base, target: t, tid: id, extra: [amt, NONE, NONE, NONE] }));
+    const onPick = b !== 1 ? null : (k, c) => setMode({ prompt: `${name}: сколько ХП Лича перевести в Кровь`, cands: new Map(), hand: h,
+      opts: [1, 2, 3].filter(n => tryCmd({ ...c, extra: [n, NONE, NONE, NONE] }) === 0)
+        .map(n => [`${n}`, () => doCmd({ ...c, extra: [n, NONE, NONE, NONE] })]) });
+    return setMode({ prompt: `${name}: выберите цель`, cands, hand: h, opts, onPick });
+  }
+  case 'targets': {                  // up to N enemies in extra: unit index, or 0x80 | player for a Leader
+    const chosen = extra ?? [];
+    const ext = cs => [...cs, NONE, NONE, NONE, NONE].slice(0, 4);
+    const cands = new Map();
+    if (chosen.length < ui.max) {
+      const add = (k, x) => { if (!chosen.includes(x) && tryCmd({ ...base, extra: ext([...chosen, x]) }) === 0) cands.set(k, x); };
+      S.units.forEach((u, i) => { if (u.alive) add(keyOf('u', i), i); });
+      for (let p = 0; p < 2; p++) if (S.players[p].leader_alive) add(keyOf('l', p), 0x80 | p);
+    }
+    const fin = chosen.length ? [[`Ударить (${chosen.length})`, () => doCmd({ ...base, extra: ext(chosen) })]] : [];
+    return setMode({ prompt: `${name}: цели ${chosen.length}/${ui.max} (урон делится по очереди)`, cands, hand: h, opts: fin,
+      onPick: (k, x) => castSpell(h, b, [...chosen, x]) });
+  }
+  case 'harvest': {                  // up to 2 Death unit cards from the discard; each gives 2 IM or 1 Blood
+    const pl = S.players[S.active];
+    const ok = pl.discard.map((r, i) => tryCmd({ ...base, extra: [i, NONE, NONE, NONE] }) === 0);
+    if (!ok.some(Boolean)) return toast(`${name}: в сбросе нет юнитов Смерти`);
+    const sel = [];
+    return openModal(`${name}: до 2 юнитов Смерти из сброса под колоду`, body => {
+      const wrap = document.createElement('div'); wrap.className = 'cards small';
+      const row = document.createElement('div'); row.className = 'row';
+      const redo = () => {
+        row.innerHTML = '';
+        const ex = [sel[0] ?? NONE, sel[1] ?? NONE, NONE, NONE];
+        const ways = sel.length === 1 ? [['2 IM', 0], ['1 Кровь', 1]] : sel.length === 2 ? [['4 IM', 0], ['2 IM + 1 Кровь', 2], ['2 Крови', 3]] : [];
+        for (const [l, bb] of ways) {
+          const bt = document.createElement('button'); bt.textContent = l;
+          bt.onclick = () => { closeModal(); doCmd({ ...base, b: bb, extra: ex }); };
+          row.appendChild(bt);
+        }
+      };
+      pl.discard.forEach((r, i) => {
+        const el = cardEl(r, { small: true, off: !ok[i] });
+        if (ok[i]) el.onclick = () => {
+          const k = sel.indexOf(i);
+          if (k >= 0) sel.splice(k, 1); else if (sel.length < 2) sel.push(i);
+          el.classList.toggle('sel', sel.includes(i));
+          redo();
+        };
+        wrap.appendChild(el);
+      });
+      body.appendChild(wrap); body.appendChild(row);
+    });
   }
   case 'colour':
     return setMode({ prompt: `${name}: выберите цвет`, cands: new Map(), hand: h,
@@ -902,7 +974,7 @@ function renderPanel(p) {
     <div class="stat"><span>Город</span><b>${pl.city_hp}/20</b></div>
     <div class="stat"><span>AP</span><b>${act ? pl.ap : '–'}</b></div>
     ${pl.faction === F.Death ? `<div class="stat"><span>Кровь (всего)</span><b>${pl.blood_pool} (на Личе ${pl.lich_blood})</b></div>` : ''}
-    ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}${pl.flame_barrier ? '<div>🔥 Огненный барьер на Пироманте</div>' : ''}
+    ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}${pl.flame_barrier ? '<div>🔥 Огненный барьер на Пироманте</div>' : ''}${pl.charnel ? '<div>⚰ Костница (Кровь ≥ 3)</div>' : ''}${pl.eclipse ? '<div>🌑 Вечное затмение (Кровь ≥ 4)</div>' : ''}${pl.cheap_raise ? '<div>⚰ Поднять мёртвого: только AP</div>' : ''}
     <div class="section mana-sec"><h4>Мана</h4>
       <div class="mana">IM ${COLORS.map((c, i) => `<span class="pip im ${c}">${pl.im[i]}</span>`).join('')}</div>
       <div class="mana">PM ${COLORS.map((c, i) => `<span class="pip pm ${c}">${pl.pm[i]}</span>`).join('')}
@@ -1222,7 +1294,9 @@ function logEvents(evs, before) {
     case 19: line = `Гекс перекрашен: ${COLOR_RU[b]}`; break;
     case 18: line = b === 5 ? `${unitN(S, a)}: дебафф снят` : b === 11 ? `${unitN(S, a)} под Чудом веры`
       : b === 12 ? `${unitN(S, a)} очарован (3 хода)` : b === 13 ? `${unitN(S, a)}: чары спали`
-      : b === 14 ? `${unitN(S, a)} восстаёт из пепла` : b === 15 ? `${LEADER[p]}: сработал Огненный барьер` : null; break;
+      : b === 14 ? `${unitN(S, a)} восстаёт из пепла` : b === 15 ? `${LEADER[p]}: сработал Огненный барьер`
+      : b === 16 ? `${unitN(S, a)}: Могильная привязь возвращает урон` : b === 17 ? `${unitN(S, a)}: приговор исполнен`
+      : b === 18 ? `${unitN(S, a)} приговорён` : null; break;
     case 21: line = a === 0xff ? `${PNAME[p]}: действие сорвалось (цель больше недоступна)` : `Щит заклинаний поглотил заклинание`; break;
     case 23: line = `⚡ ${PNAME[p]} может ответить`; cls = 'chain'; break;
     case 24: line = a === 1 ? `${PNAME[p]}: ответ — ${unitN(S, b)}` : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
