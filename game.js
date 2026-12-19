@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v47';
-import { makeAI } from './ai.js?v=v47';
-import { makeSFX, makeFX } from './fx.js?v=v47';
+import createHexduel from './hexduel.js?v=v48';
+import { makeAI } from './ai.js?v=v48';
+import { makeSFX, makeFX } from './fx.js?v=v48';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v47')).json();
+const CARDS = await (await fetch('cards.json?v=v48')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -25,7 +25,7 @@ const AB = { Scorch: 0, RaiseDead: 1, Bloodletting: 2, Desecrate: 3, Execute: 4,
 // Factions (hexduel::Faction) playable in the prototype.
 const F = { Death: 0, Light: 1, Fire: 2, Nature: 3 };
 const FNAME = ['Смерть', 'Свет', 'Огонь', 'Природа'];
-const FLEADER = ['Лич', 'Святая', 'Пиромант', 'Друид'];
+const FLEADER = ['Лич', 'Святая', 'Пиромант', 'Волхв'];
 const FLEADER_ART = ['death/lich', 'light/saint', 'fire/pyromancer', 'nature/druid'];
 const FICON = ['🩸', '✚', '🔥', '🌿'];
 const PLAYABLE = [F.Fire, F.Death, F.Nature, F.Light];
@@ -45,7 +45,7 @@ const TILE_COLOR = {
   bw: '#9c9c9c',  // Architects: grey
   wg: '#b5d334',  // Elves: chrysolite
   br: '#9b1730',  // Inferno (demons): crimson
-  bg: '#1f5a2e',  // Myrkvið: dark green
+  bg: '#1f5a2e',  // Myrkviðr: dark green
 };
 const RIVER_COLOR = '#6cb8e0';   // Nature River / Lake: lake art (g2) under a water tint
 const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
@@ -1327,7 +1327,7 @@ function tokenInfo(it) {
 }
 // Which way each sprite's art looks: 1 right, -1 left (others face the viewer and are never flipped).
 const SPRITE_FACING = { 'death/gargoyle': 1, 'death/ghoul': -1, 'fire/dragonslayer': 1, 'fire/fire_salamander': 1, 'fire/pyromancer': -1,
-  'light/saint': -1, 'nature/druid': -1, 'nature/shapeshifter_she_bear': -1, 'nature/wild_boar': 1 };
+  'light/saint': -1, 'nature/shapeshifter_she_bear': 1, 'nature/wild_boar': -1 };
 // A figure standing on a coloured base: base colour and glow = owner; a figure that looks sideways turns to the board's centre.
 function drawStandee(x, y, r, it, hl, sp, ready) {
   const s = view.size, { owner, label, dim, badge } = tokenInfo(it);
