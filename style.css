@@ -62,9 +62,11 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 .mini .mana { display: inline-flex; vertical-align: middle; }
 .mini div:hover { background: #2c2835; }
 #boardwrap { position: absolute; inset: 0; }
-#board { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }   /* pinch and pan are handled in game.js */
+/* absolute, not height: 100%: Safari does not resolve a percentage height inside a flex item (phone layout), so the
+   canvas grew to its own pixel size and the bottom rows went under the hand */
+#board { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }   /* pinch and pan are handled in game.js */
 #board.panning { cursor: grabbing; }
-#zoombar { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 4px; }
+#zoombar { position: absolute; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; z-index: 1; }   /* empty corner of the board */
 #zoombar button { width: 34px; height: 30px; padding: 0; font-size: 18px; line-height: 1; }
 #toast { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); background: #4a1d1d;
   border: 1px solid #c55; padding: 6px 12px; border-radius: 6px; }
@@ -172,7 +174,7 @@ button.act-ic.off { opacity: .35; }
 
   /* panels: compact strips above the board; a tap opens the full panel over the board */
   #main { display: flex; flex-direction: column; }
-  #boardwrap { position: relative; flex: 1; min-height: 0; }
+  #boardwrap { position: relative; flex: 1; min-height: 0; overflow: hidden; }
   .panel { position: static; width: auto; max-height: none; overflow: hidden; padding: 4px 8px 2px; border-radius: 0;
     border-width: 0 0 1px; font-size: 12px; cursor: pointer; }
   .panel h2 { font-size: 14px; margin: 0 0 2px; }
@@ -186,7 +188,7 @@ button.act-ic.off { opacity: .35; }
   .panel .more { display: block; position: absolute; right: 8px; margin-top: -18px; color: var(--dim); }
   .panel.active { box-shadow: inset 3px 0 0 var(--accent); }
   .panel.open { position: absolute; z-index: 5; left: 0; right: 0; max-height: 75%; overflow-y: auto; border-width: 0 0 2px;
-    border-color: var(--accent); background: #1f1c26f8; font-size: 13px; }
+    border-color: var(--accent); background: #1f1c26; box-shadow: 0 8px 24px #000c; font-size: 13px; }
   .panel.open .section { display: block; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }
   .panel.open .section h4 { display: block; }
   .panel.open .stat { display: flex; margin-right: 0; }
