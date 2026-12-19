@@ -50,10 +50,10 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
     pl.hand.forEach((r, h) => { if (r.kind === 1) for (let c = 0; c < CELLS; c++) cands.push({ type: T.Summon, a: h, cell: c }); });
     return best(cands, -Infinity);
   }
-  function spell(S) {
-    const pl = S.players[S.active], cands = [];
-    pl.hand.forEach((r, h) => {
-      if (r.kind !== 2) return;
+  // Every command form that may cast hand card h (a spell); also used by the UI to tell playable cards.
+  function spellCands(S, h) {
+    const pl = S.players[S.active], r = pl.hand[h], cands = [];
+    if (r?.kind === 2) {
       const id = cards.spells[r.index].id;
       for (const b of [0, 1, 2, 3]) {
         const base = { type: T.CastSpell, a: h, b };
@@ -85,9 +85,10 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
           if (b === 0) for (let c = 0; c < CELLS; c++) cands.push({ ...base, extra: [c, NONE, NONE, NONE] });
         }
       }
-    });
-    return best(cands, GAIN);
+    }
+    return cands;
   }
+  function spell(S) { return best(S.players[S.active].hand.flatMap((_, h) => spellCands(S, h)), GAIN); }
   function leaderAbility(S) {
     const cands = [];
     for (let a = 0; a <= 8; a++) for (const b of [0, 1]) {
@@ -216,5 +217,5 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
     }
     return { type: T.EndPhase };
   }
-  return { next, state: () => (MACHINE[state().phase] ?? [])[st]?.[0] ?? 'end' };
+  return { next, spellCands, state: () => (MACHINE[state().phase] ?? [])[st]?.[0] ?? 'end' };
 }

@@ -263,3 +263,9 @@ button.act-ic.off { opacity: .35; }
 .ench-b { font-size: 12px; padding: 3px 7px; border: 1px solid #c9a94a; }
 .ench-b.off { opacity: .45; }
 .ench-b.on { background: #c9a94a; color: #111; }
+
+/* Available actions: lit in the accent colour; the phase button glows once nothing is left to do */
+.card.can { border-color: var(--accent); box-shadow: 0 0 6px #ffd45c88; }
+button.act-ic.can, .ench-b.can { border-color: var(--accent); box-shadow: 0 0 5px #ffd45c77; }
+@keyframes ready-pulse { 50% { box-shadow: 0 0 14px 3px #ffd45ccc; } }
+#btn-next.ready { background: var(--accent); color: #1a1408; animation: ready-pulse 1.4s ease-in-out infinite; }

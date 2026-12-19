@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v46';
-import { makeAI } from './ai.js?v=v46';
-import { makeSFX, makeFX } from './fx.js?v=v46';
+import createHexduel from './hexduel.js?v=v47';
+import { makeAI } from './ai.js?v=v47';
+import { makeSFX, makeFX } from './fx.js?v=v47';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v46')).json();
+const CARDS = await (await fetch('cards.json?v=v47')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -820,6 +820,41 @@ function hexDist(a, b) {
   return (Math.abs(q1 - q2) + Math.abs(r1 - r2) + Math.abs(q1 + r1 - q2 - r2)) / 2;
 }
 
+// ---- what the acting player can still do: highlights, and the phase button lights up when nothing is left ----
+// Computed once per state (every probe is a hd_try on a copy). Only for a local human who may act now.
+let actCache = null;
+function actable() {
+  if (actCache?.S === S) return actCache;
+  const r = actCache = { S, live: false, units: new Set(), leader: false, acts: false, hand: new Set(), ench: new Set() };
+  if (!S || S.phase === PH.GameOver || S.pushes.length || aiTurn() || (net.on && S.active !== net.me)) return r;
+  r.live = true;
+  const p = S.active, pl = S.players[p], chain = S.chain.length > 0;
+  S.units.forEach((u, i) => {
+    if (!u.alive || u.owner !== p) return;
+    let ok = !!abilityOpt(i);                    // an active usable now (in the Leader phase only this counts)
+    if (!ok && !chain && S.phase === PH.Movement)
+      ok = [...mask(M._hd_move_cells(i, 0), M._hd_move_cells(i, 1))].some(c => tryCmd({ type: T.MoveUnit, unit: i, cell: c }) === 0);
+    else if (!ok && !chain && S.phase === PH.Combat)
+      ok = targetsFor((t, id) => t === TG.Ground ? null : { type: T.Attack, unit: i, target: t, tid: id }).size > 0;
+    else if (!ok && !chain && S.phase === PH.Leader && u.card && !u.elemental && unitCard(u.card.index).id === 'death.reaper')
+      ok = targetsFor((t, id) => t === TG.Unit ? { type: T.LeaderAbility, a: AB.Execute, unit: i, target: t, tid: id } : null).size > 0;
+    if (ok) r.units.add(keyOf('u', i));
+  });
+  if (!chain && S.phase === PH.Leader && pl.leader_alive) {
+    r.leader = leaderMoves().size > 0;
+    r.acts = leaderActions(p).some(([, ok, fn]) => ok && fn);
+    pl.hand.forEach((ref, h) => {
+      const ok = ref.kind === 1
+        ? [...mask(M._hd_summon_cells(0), M._hd_summon_cells(1))].some(c => tryCmd({ type: T.Summon, a: h, cell: c }) === 0)
+        : AI.spellCands(S, h).some(c => tryCmd(c) === 0);
+      if (ok) r.hand.add(h);
+    });
+  }
+  pl.enchants.forEach((_, k) => { if (enchantCands(k).size) r.ench.add(k); });
+  r.any = r.units.size > 0 || r.leader || r.acts || r.hand.size > 0 || r.ench.size > 0;
+  return r;
+}
+
 // ---- Leader actions (panel buttons) ----
 // Icon and one-word caption per Leader action (by the start of its label); the full label is the tooltip / detail text.
 const ACT_ICON = [['Добыть', '⛏', 'Добыть'], ['Ритуал', '🔮', 'Ритуал'], ['Алхимия:', '⚗️', 'Алхимия'], ['Открыть', '🔓', 'Откр. PM'], ['Переместить', '👣', 'Шаг'], ['Древоходец', '🌳', 'Древоход'], ['Разрастание', '🌱', 'Рост'], ['Благословение', '✚', 'Благосл.'], ['Освящение', '☀️', 'Освящ.'], ['Опаление', '🔥', 'Опаление'], ['Поднять', '🧟', 'Поднять'], ['Кровопускание', '🩸', 'Кровь'], ['Осквернение', '☠️', 'Скверна'], ['Казнь:', '🪓', 'Казнь'], ['Зов Кургана', '⚱️', 'Курган']];
@@ -937,6 +972,8 @@ function render() {
   next.textContent = S.chain.length ? 'Пас ▶' : ['К движению ▶', 'К бою ▶', 'Закончить ход ▶', '—'][S.phase];
   next.classList.toggle('pass', S.chain.length > 0);
   next.disabled = S.phase === PH.GameOver || (net.on && S.active !== net.me) || aiTurn() || S.pushes.length > 0;
+  const can = actable();
+  next.classList.toggle('ready', can.live && !can.any && !next.disabled);   // nothing left to do: end the phase
   $('btn-undo').disabled = !S.can_undo || net.on;
   renderNet();
   $('mobacts').classList.add('hidden');                    // phone: leader actions strip, filled by renderPanel
@@ -1034,7 +1071,7 @@ function renderPanel(p) {
     acts.innerHTML = ''; acts.classList.remove('hidden');
     for (const [label, ok, fn] of leaderActions(p)) {
       const [, icon, short] = actIcon(label);
-      const b = document.createElement('button'); b.className = 'act-ic' + (ok && fn ? '' : ' off'); b.title = label;
+      const b = document.createElement('button'); b.className = 'act-ic' + (ok && fn ? ' can' : ' off'); b.title = label;
       b.innerHTML = `<span class="ic">${icon}</span><span class="cap">${esc(short)}</span>`;
       b.onmouseenter = () => { $('detail').innerHTML = `<h3>${icon} ${esc(label)}</h3>`; };
       // Unavailable actions stay tappable and say what they are, since a phone has no hover tooltip.
@@ -1047,7 +1084,7 @@ function renderPanel(p) {
     const sp = spellCard(r.index), ui = ENCHANT_UI[sp.id];
     const b = document.createElement('button');
     const ok = act && enchantCands(k).size > 0;
-    b.className = 'ench-b' + (ok ? '' : ' off') + (mode?.enchant === k && act ? ' on' : '');
+    b.className = 'ench-b' + (ok ? (actable().ench.has(k) ? ' can' : '') : ' off') + (mode?.enchant === k && act ? ' on' : '');
     b.textContent = '✦ ' + nameOf(sp);
     b.title = ui?.hint ?? '';
     b.onmouseenter = () => detailCard(r);
@@ -1082,7 +1119,9 @@ function renderHand() {
   hand.innerHTML = '';
   const pl = S.players[S.active];
   pl.hand.forEach((r, h) => {
-    const el = cardEl(r, { off: !canAfford(r) });
+    const can = actable(), ok = can.live ? can.hand.has(h) : canAfford(r);
+    const el = cardEl(r, { off: !ok });
+    if (ok && can.live) el.classList.add('can');
     if (mode?.hand === h) el.classList.add('sel');
     el.onclick = () => (mode?.hand === h ? setMode(null) : clickHand(h));
     hand.appendChild(el);
@@ -1115,6 +1154,8 @@ function draw() {
   const s = view.size;
   tokens = [];
   const hl = mode?.cands ?? new Map();
+  const can = actable();
+  const ready = mode ? new Set() : new Set([...can.units, ...(can.leader ? [keyOf('l', S.active)] : [])]);
   // tiles
   const cityBadges = [];
   for (let c = 0; c < GEO.length; c++) {
@@ -1185,7 +1226,7 @@ function draw() {
     });
   }
   // Back to front, so a standing figure overlaps the ones behind it, not the other way round.
-  pieces.sort((a, b) => a[1] - b[1]).forEach(([x, y, r, it]) => drawToken(x, y, r, it, hl));
+  pieces.sort((a, b) => a[1] - b[1]).forEach(([x, y, r, it]) => drawToken(x, y, r, it, hl, ready));
   // city HP badges on top of the figures standing in the city
   for (const [x, y, p] of cityBadges) {               // HP badge on the city's outer side, outside the board
     const fs = Math.max(10, s * 0.26), dir = x < view.ox ? -1 : 1, hp = String(S.players[p].city_hp);
@@ -1219,9 +1260,15 @@ const spriteOf = it => {
   const [f, slug] = unitCard(u.card.index).id.split('.');
   return `sprites/${f}/${slug}.webp`;
 };
-function drawToken(x, y, r, it, hl) {
+// A piece that can still act now: a dashed gold ring (solid gold = a target to pick, white = selected).
+function readyRing(path, on) {
+  if (!on) return;
+  ctx.save(); ctx.setLineDash([6, 4]); ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45c';
+  ctx.shadowColor = '#ffd45c'; ctx.shadowBlur = 8; path(); ctx.stroke(); ctx.restore();
+}
+function drawToken(x, y, r, it, hl, ready) {
   const sp = img(spriteOf(it));
-  if (sp.complete && sp.naturalWidth) return drawStandee(x, y, r, it, hl, sp);
+  if (sp.complete && sp.naturalWidth) return drawStandee(x, y, r, it, hl, sp, ready);
   const s = view.size;
   let owner, src, label = '', dim = false, badge = '';
   if (it.leader !== undefined) {
@@ -1252,6 +1299,7 @@ function drawToken(x, y, r, it, hl) {
   ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
   if (hl.has(it.key)) { ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45c'; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 2 * Math.PI); ctx.stroke(); }
   if (mode?.selected === it.key) { ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 2 * Math.PI); ctx.stroke(); }
+  readyRing(() => { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 2 * Math.PI); }, ready.has(it.key));
   const fs = Math.max(10, s * 0.2);
   ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const tw = ctx.measureText(label).width + 6;
@@ -1281,7 +1329,7 @@ function tokenInfo(it) {
 const SPRITE_FACING = { 'death/gargoyle': 1, 'death/ghoul': -1, 'fire/dragonslayer': 1, 'fire/fire_salamander': 1, 'fire/pyromancer': -1,
   'light/saint': -1, 'nature/druid': -1, 'nature/shapeshifter_she_bear': -1, 'nature/wild_boar': 1 };
 // A figure standing on a coloured base: base colour and glow = owner; a figure that looks sideways turns to the board's centre.
-function drawStandee(x, y, r, it, hl, sp) {
+function drawStandee(x, y, r, it, hl, sp, ready) {
   const s = view.size, { owner, label, dim, badge } = tokenInfo(it);
   const leader = it.leader !== undefined;
   const footY = y + r * 0.75, bw = r * 0.95, bh = r * 0.36;
@@ -1294,6 +1342,7 @@ function drawStandee(x, y, r, it, hl, sp) {
   ctx.fillStyle = PCOL[owner] + '66'; ctx.fill();
   const ring = mode?.selected === it.key ? '#fff' : hl.has(it.key) ? '#ffd45c' : PCOL[owner];
   ctx.lineWidth = ring === PCOL[owner] ? (leader ? 3 : 2) : 4; ctx.strokeStyle = ring; ctx.stroke();
+  readyRing(() => { ctx.beginPath(); ctx.ellipse(x, footY, bw + 5, bh + 4, 0, 0, 2 * Math.PI); }, ready.has(it.key));
   // figure
   ctx.globalAlpha = dim ? 0.55 : 1;
   ctx.shadowColor = PCOL[owner]; ctx.shadowBlur = Math.max(5, r * 0.25);
@@ -1613,7 +1662,7 @@ const HELP = `Хотсит: оба игрока за одним экраном, 
 Ctrl+Z — отменить последнее действие. Игра сохраняется в браузере.`;
 
 // debugging / automated checks
-window.hexduel = { ai: AI, score: c => M._hd_score(...cmdArgs(c)), evalNow: () => M._hd_eval(), dist: (a, b) => hexDist(a, b), state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd, genericChoice, payPicker, cmdArgs, view };
+window.hexduel = { ai: AI, actable, score: c => M._hd_score(...cmdArgs(c)), evalNow: () => M._hd_eval(), dist: (a, b) => hexDist(a, b), state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd, genericChoice, payPicker, cmdArgs, view };
 
 
 
