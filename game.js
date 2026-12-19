@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v44.2';
-import { makeAI } from './ai.js?v=v44.2';
-import { makeSFX, makeFX } from './fx.js?v=v44.2';
+import createHexduel from './hexduel.js?v=v44.3';
+import { makeAI } from './ai.js?v=v44.3';
+import { makeSFX, makeFX } from './fx.js?v=v44.3';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v44.2')).json();
+const CARDS = await (await fetch('cards.json?v=v44.3')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -995,6 +995,10 @@ function renderVictory() {
   if (fx.busy() > 0) sfx.play(title === 'ПОРАЖЕНИЕ' ? 'defeat' : 'fanfare', 0.8);   // only when it ended just now, not on reload
 }
 
+// Phone: a tap outside an open panel folds it again.
+document.addEventListener('pointerdown', e => {
+  for (const el of document.querySelectorAll('.panel.open')) if (!el.contains(e.target)) el.classList.remove('open');
+}, true);
 function renderPanel(p) {
   const pl = S.players[p], el = $('panel' + p), act = p === S.active && S.phase !== PH.GameOver;
   el.classList.toggle('active', act);
@@ -1022,7 +1026,8 @@ function renderPanel(p) {
   el.innerHTML = html;
   el.querySelector('[data-discard]').onclick = e => { e.preventDefault(); e.stopPropagation(); showDiscard(p); };
   // Phone: the panel is a compact strip; a tap opens the whole panel over the board.
-  el.onclick = strip() ? e => { if (!e.target.closest('button')) el.classList.toggle('open'); } : null;
+  // Only the header line or the ▾ opens it: a tap anywhere on the strip (or a mis-tap above the board) opened it before.
+  el.onclick = strip() ? e => { if (e.target.closest('h2, .more') && !e.target.closest('button')) el.classList.toggle('open'); } : null;
   if (!strip()) el.classList.remove('open');
   const acts = strip() ? (act ? $('mobacts') : null) : $('acts' + p);
   if (acts && leaderActs) {
