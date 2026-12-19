@@ -1,12 +1,19 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v42';
-import { makeAI } from './ai.js?v=v42';
-import { makeSFX, makeFX } from './fx.js?v=v42';
+import createHexduel from './hexduel.js?v=v44';
+import { makeAI } from './ai.js?v=v44';
+import { makeSFX, makeFX } from './fx.js?v=v44';
+
+// Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
+if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+  r = Math.max(0, Math.min(typeof r === 'number' ? r : 0, w / 2, h / 2));
+  this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r);
+  this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
+};
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v42')).json();
+const CARDS = await (await fetch('cards.json?v=v44')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----

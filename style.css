@@ -4,9 +4,10 @@
   --B: #2d2438; --W: #efe9d8; --R: #cf4a2c; --G: #3f8d3b;
 }
 * { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* iOS Safari inflates text in landscape otherwise */
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
   font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
-button { background: #2c2835; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+button { -webkit-appearance: none; appearance: none; touch-action: manipulation; background: #2c2835; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
   padding: 5px 10px; font: inherit; cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .4; cursor: default; }
@@ -36,7 +37,7 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 @media (max-width: 760px), (max-aspect-ratio: 4/5) { #deck { padding: 8px; } #deck-body .cards .card { width: 74px; height: 111px; } #deck-body .copy-stats { top: 20px; font-size: 9px; } }
 
 /* game layout */
-#game { display: flex; flex-direction: column; height: 100vh; }
+#game { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 #topbar { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 #phases span { padding: 2px 8px; border-radius: 10px; color: var(--dim); }
 #phases span.on { background: #3b3446; color: var(--text); }
@@ -125,12 +126,12 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 #netbar .bad { color: #ff7a7a; }
 #netbar button { padding: 2px 8px; font-size: 12px; }
 
-select.fac { font: inherit; font-size: 15px; background: #222; color: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; }
+select.fac { font: inherit; font-size: 16px;   /* below 16px iOS Safari zooms the page on focus and stays zoomed */ background: #222; color: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; }
 .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #9fd8b0; border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
 #netbar .act { color: #cfe9d6; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .aibox { font-size: 13px; font-weight: normal; color: var(--fg, #ddd); margin-left: 6px; }
-a.btn { display: inline-flex; align-items: center; background: #2c2835; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; font-size: 14px; }
+a.btn { touch-action: manipulation; display: inline-flex; align-items: center; background: #2c2835; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; font-size: 14px; }
 a.btn:hover { border-color: var(--accent); }
 
 #victory { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: radial-gradient(circle, #000a 0%, #000e 70%); animation: vfade .5s ease-out; }
