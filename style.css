@@ -159,6 +159,7 @@ button.act-ic.off { opacity: .35; }
 #mobacts { display: flex; gap: 6px; overflow-x: auto; padding: 4px 6px; border-bottom: 1px solid var(--line); background: #1d1a24; }
 #mobacts { scrollbar-width: none; }
 .panel .more { display: none; }
+.panel h2 .sum { display: none; }
 @media (max-width: 760px), (max-aspect-ratio: 4/5), (max-height: 520px) {
   html, body { font-size: 13px; }
   #game { height: 100dvh; }
@@ -187,6 +188,12 @@ button.act-ic.off { opacity: .35; }
   .panel .pip::before { width: 11px; height: 11px; }
   .panel .more { display: block; position: absolute; right: 8px; margin-top: -18px; color: var(--dim); }
   .panel.active { box-shadow: inset 3px 0 0 var(--accent); }
+  /* the side not acting: one line (name, Leader HP, City HP, hand), the rest on tap */
+  .panel.foe:not(.open) > :not(h2):not(.more) { display: none; }
+  .panel.foe:not(.open) { padding: 2px 8px; }
+  .panel.foe:not(.open) h2 { margin: 0; font-size: 13px; }
+  .panel.foe:not(.open) h2 .sum { display: inline; margin-left: 8px; font-size: 12px; font-weight: normal; color: var(--text); }
+  .panel.foe:not(.open) .more { margin-top: -16px; }
   .panel.open { position: absolute; z-index: 5; left: 0; right: 0; max-height: 75%; overflow-y: auto; border-width: 0 0 2px;
     border-color: var(--accent); background: #1f1c26; box-shadow: 0 8px 24px #000c; font-size: 13px; }
   .panel.open .section { display: block; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 4px; }

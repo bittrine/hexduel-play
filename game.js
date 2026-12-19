@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v44.1';
-import { makeAI } from './ai.js?v=v44.1';
-import { makeSFX, makeFX } from './fx.js?v=v44.1';
+import createHexduel from './hexduel.js?v=v44.2';
+import { makeAI } from './ai.js?v=v44.2';
+import { makeSFX, makeFX } from './fx.js?v=v44.2';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v44.1')).json();
+const CARDS = await (await fetch('cards.json?v=v44.2')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -998,8 +998,9 @@ function renderVictory() {
 function renderPanel(p) {
   const pl = S.players[p], el = $('panel' + p), act = p === S.active && S.phase !== PH.GameOver;
   el.classList.toggle('active', act);
+  el.classList.toggle('foe', strip() && !act);   // phone: the side not acting folds to one line (tap opens it)
   const units = S.units.filter(u => u.alive && u.owner === p).length;
-  let html = `<h2 class="p${p}">${PNAME[p]} — ${LEADER[p]}</h2>
+  let html = `<h2 class="p${p}">${PNAME[p]} — ${LEADER[p]}<small class="sum">${pl.leader_alive ? `❤ ${pl.leader_hp}` : '✝'} · ♜ ${pl.city_hp} · рука ${pl.hand.length}</small></h2>
     <div class="stat"><span>Лидер</span><b>${pl.leader_alive ? `❤ ${pl.leader_hp}/15` : `мёртв (осталось ходов: ${pl.backup_turns_left})`}</b></div>
     <div class="stat"><span>Город</span><b>${pl.city_hp}/20</b></div>
     <div class="stat"><span>AP</span><b>${act ? pl.ap : '–'}</b></div>
