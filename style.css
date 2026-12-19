@@ -40,7 +40,7 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 #game { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 #topbar { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 #phases span { padding: 2px 8px; border-radius: 10px; color: var(--dim); }
-#phases span.on { background: #3b3446; color: var(--text); }
+#phases span.on { background: var(--accent); color: #1a1408; font-weight: 700; box-shadow: 0 0 8px #ffd45c99; }   /* current phase: clearly lit */
 #prompt { display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: #3a2f10; border-bottom: 1px solid var(--accent); }
 #prompt-opts { display: flex; gap: 6px; flex-wrap: wrap; }
 #prompt-opts button.on { background: #6a5418; border-color: var(--accent); }
@@ -149,12 +149,12 @@ a.btn:hover { border-color: var(--accent); }
 
 /* Leader actions: icon + one-word caption, full text in the tooltip / detail pane */
 .panel .actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 4px; }
-button.act-ic { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px 3px; min-width: 58px; text-align: center; }
-button.act-ic .ic { font-size: 22px; line-height: 1.1; }
-button.act-ic .cap { font-size: 10px; color: var(--dim); white-space: nowrap; }
+button.act-ic { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 2px 3px; min-width: 52px; text-align: center; }
+button.act-ic .ic { font-size: 20px; line-height: 1.1; }
+button.act-ic .cap { font-size: 9px; color: var(--dim); white-space: nowrap; }
 button.act-ic.off { opacity: .35; }
-#topbar .ib { min-width: 34px; }
-#topbar a.btn[title] { font-size: 17px; padding: 3px 9px; }
+#topbar .ib { min-width: 31px; }
+#topbar a.btn[title] { font-size: 15px; padding: 3px 8px; }
 /* ---- phone layout: portrait, or a short landscape screen (same query as PHONE in game.js) ---- */
 #mobacts { display: flex; gap: 6px; overflow-x: auto; padding: 4px 6px; border-bottom: 1px solid var(--line); background: #1d1a24; }
 #mobacts { scrollbar-width: none; }
@@ -168,7 +168,7 @@ button.act-ic.off { opacity: .35; }
   #turninfo { font-size: 13px; }
   #turninfo .chain { display: block; margin: 2px 0 0; font-size: 11px; }
   #phases { font-size: 12px; } #phases span { padding: 1px 5px; }
-  #topbar button, #topbar a.btn { font-size: 12px; padding: 4px 7px; }
+  #topbar button, #topbar a.btn { font-size: 11px; padding: 3px 6px; }
   #btn-next { margin-left: auto; font-weight: 600; }
   #prompt { flex-wrap: wrap; padding: 4px 6px; font-size: 12px; }
   #prompt button { font-size: 12px; padding: 3px 7px; }
