@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v48';
-import { makeAI } from './ai.js?v=v48';
-import { makeSFX, makeFX } from './fx.js?v=v48';
+import createHexduel from './hexduel.js?v=v49';
+import { makeAI } from './ai.js?v=v49';
+import { makeSFX, makeFX } from './fx.js?v=v49';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v48')).json();
+const CARDS = await (await fetch('cards.json?v=v49')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -24,7 +24,9 @@ const AB = { Scorch: 0, RaiseDead: 1, Bloodletting: 2, Desecrate: 3, Execute: 4,
              Treewalker: 5, Overgrowth: 6, Bless: 7, Consecrate: 8, BarrowCall: 9 };
 // Factions (hexduel::Faction) playable in the prototype.
 const F = { Death: 0, Light: 1, Fire: 2, Nature: 3 };
-const FNAME = ['Смерть', 'Свет', 'Огонь', 'Природа'];
+// Official faction names (GDD v4.26); FELEM = the old element name, shown next to it where there is room.
+const FNAME = ['Darkborn', 'Sunchosen', 'Unquenched', 'Wildgrown'];
+const FELEM = ['Смерть', 'Свет', 'Огонь', 'Лес'];
 const FLEADER = ['Лич', 'Святая', 'Пиромант', 'Волхв'];
 const FLEADER_ART = ['death/lich', 'light/saint', 'fire/pyromancer', 'nature/druid'];
 const FICON = ['🩸', '✚', '🔥', '🌿'];
@@ -89,7 +91,7 @@ const ERR = ['ок', 'игра окончена', 'не та фаза', 'нет 
              'лимит населения', 'юнит не готов', 'вне радиуса', 'Лидер мёртв', 'ещё не реализовано',
              'неверная цель', 'не хватает Крови'];
 // Per player, filled from the game's factions (setFactions).
-const PNAME = ['Огонь', 'Смерть'];
+const PNAME = ['Unquenched', 'Darkborn'];
 const LEADER = ['Пиромант', 'Лич'];
 let FAC = [F.Fire, F.Death];
 function setFactions(f) {
@@ -1258,6 +1260,8 @@ const spriteOf = it => {
   const u = S.units[it.unit];
   if (u.elemental) return 'sprites/neutral/mana_elemental.webp';
   const [f, slug] = unitCard(u.card.index).id.split('.');
+  // Medveditsa has a figure per form: woman in a bear pelt / the bear itself
+  if (slug === 'shapeshifter_she_bear' && u.form) return `sprites/${f}/${slug}_bear.webp`;
   return `sprites/${f}/${slug}.webp`;
 };
 // A piece that can still act now: a dashed gold ring (solid gold = a target to pick, white = selected).
@@ -1327,7 +1331,8 @@ function tokenInfo(it) {
 }
 // Which way each sprite's art looks: 1 right, -1 left (others face the viewer and are never flipped).
 const SPRITE_FACING = { 'death/gargoyle': 1, 'death/ghoul': -1, 'fire/dragonslayer': 1, 'fire/fire_salamander': 1, 'fire/pyromancer': -1,
-  'light/saint': -1, 'nature/shapeshifter_she_bear': 1, 'nature/wild_boar': -1 };
+  'light/saint': -1, 'nature/druid': 1, 'nature/rusalka': -1, 'nature/shapeshifter_she_bear_bear': 1, 'nature/wild_boar': 1,
+  'neutral/mana_elemental': 1 };
 // A figure standing on a coloured base: base colour and glow = owner; a figure that looks sideways turns to the board's centre.
 function drawStandee(x, y, r, it, hl, sp, ready) {
   const s = view.size, { owner, label, dim, badge } = tokenInfo(it);
@@ -1414,7 +1419,7 @@ function draft(resume) {
   setFactions(resume?.f ?? FAC);
   for (let p = 0; p < 2; p++) {
     const sel = $('fac' + p);
-    sel.innerHTML = PLAYABLE.map(f => `<option value="${f}">${FNAME[f]} — ${FLEADER[f]}</option>`).join('');
+    sel.innerHTML = PLAYABLE.map(f => `<option value="${f}">${FNAME[f]} (${FELEM[f]}) — ${FLEADER[f]}</option>`).join('');
     sel.value = FAC[p];
     sel.onchange = () => {
       const f = [...FAC]; f[p] = +sel.value;
@@ -1648,7 +1653,7 @@ function undo() {
 }
 
 const HELP = `Хотсит: оба игрока за одним экраном, руки открыты. Галочка «компьютер» на экране драфта отдаёт сторону ИИ (жадный: пробует все допустимые команды в ядре и берёт ту, после которой позиция оценивается лучше). Отмена против компьютера откатывает и его ходы до вашего последнего действия.
-Фракции (Огонь, Смерть, Природа, Свет) выбираются на экране драфта.
+Фракции (Unquenched — Огонь, Darkborn — Смерть, Wildgrown — Лес, Sunchosen — Свет) выбираются на экране драфта.
 По сети: «Играть по сети» на экране драфта создаёт комнату с выбранными фракциями; вы — игрок 1, соперник — игрок 2. Отправьте ему ссылку из зелёной полосы. Нейтральные раздаются случайно. В зелёной полосе видно, что сейчас делает соперник; состояние сверяется каждые 3 секунды. Перезагрузка страницы у любого из игроков продолжает ту же партию. Отмена хода по сети выключена.
 
 Поле: колесо мыши или кнопки +/−/⟲ внизу поля (клавиши +/−/0) — зум; перетаскивание приближенного поля — сдвиг.
@@ -1914,7 +1919,7 @@ function renderLobby() {
     const opts = PLAYABLE.filter(f => f !== other || p === 0);
     const cur = L.f[p] >= 0 ? L.f[p] : (sel.dataset.choice !== undefined && opts.includes(+sel.dataset.choice) ? +sel.dataset.choice : opts.find(f => f !== L.f[0]));
     sel.innerHTML = (L.f[p] < 0 && p !== me ? '<option value="-1">выбирает…</option>' : '') +
-      opts.map(f => `<option value="${f}">${FNAME[f]} — ${FLEADER[f]}</option>`).join('');
+      opts.map(f => `<option value="${f}">${FNAME[f]} (${FELEM[f]}) — ${FLEADER[f]}</option>`).join('');
     sel.value = L.f[p] < 0 && p !== me ? -1 : cur;
     sel.disabled = !(L.stage === 'faction' && p === me && (me === 1 || L.f[1] < 0));
     sel.onchange = () => {
