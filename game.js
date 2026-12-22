@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v56';
-import { makeAI } from './ai.js?v=v56';
-import { makeSFX, makeFX } from './fx.js?v=v56';
+import createHexduel from './hexduel.js?v=v57';
+import { makeAI } from './ai.js?v=v57';
+import { makeSFX, makeFX } from './fx.js?v=v57';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -15,7 +15,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
-const CAT = await (await fetch('catalog.json?v=v56')).json();
+const CAT = await (await fetch('catalog.json?v=v57')).json();
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, en: u.name.en, ru: u.name.ru, faction: CAT.core_factions.indexOf(u.faction),
