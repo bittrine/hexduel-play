@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v53';
-import { makeAI } from './ai.js?v=v53';
-import { makeSFX, makeFX } from './fx.js?v=v53';
+import createHexduel from './hexduel.js?v=v54';
+import { makeAI } from './ai.js?v=v54';
+import { makeSFX, makeFX } from './fx.js?v=v54';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v53')).json();
+const CARDS = await (await fetch('cards.json?v=v54')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -1507,6 +1507,8 @@ function deckBuilder(p, faction, drafted, done, title = '') {
   let u = DEFAULT_UNITS, s = DEFAULT_SPELLS, k = drafted;
   const size = () => M._hd_deck_size(faction, u >>> 0, s >>> 0, k >>> 0, drafted >>> 0);
   const nbits = x => { let c = 0; for (; x; x &= x - 1) c++; return c; };
+  // Shown by price, then effect; the mask bits keep the pool's own order.
+  const byOrder = (a, b) => CARDS.spells[a[0].index].order - CARDS.spells[b[0].index].order;
   const render = () => {
     $('deck-who').innerHTML = `<b class="p${p}">Игрок ${p + 1}</b> — ${FNAME[faction]}${title}`;
     const body = $('deck-body'); body.innerHTML = '';
@@ -1531,9 +1533,9 @@ function deckBuilder(p, faction, drafted, done, title = '') {
         [{ kind: 1, index: idx, copy: c }, m >> c & 1, () => { u ^= 1 << (5 * i + c); }]));
     });
     group(`Заклинания фракции: <b>${nbits(s)}/8</b>`, pool.map((sp, j) =>
-      [{ kind: 2, index: sp, copy: 0 }, s >> j & 1, () => { s ^= 1 << j; }]));
+      [{ kind: 2, index: sp, copy: 0 }, s >> j & 1, () => { s ^= 1 << j; }]).sort(byOrder));
     group(`Нейтральные из драфта: <b>${nbits(k & drafted)}/4</b>`, NEUTRALS.map((_, j) => j).filter(j => drafted >> j & 1).map(j =>
-      [spellRef(j), k >> j & 1, () => { k ^= 1 << j; }]));
+      [spellRef(j), k >> j & 1, () => { k ^= 1 << j; }]).sort(byOrder));
     const n = size();
     $('deck-status').innerHTML = n < 0 ? '<b class="bad">Превышен лимит</b>'
       : n === 30 ? 'Колода: <b>30/30</b> — готово' : `Колода: <b class="bad">${n}/30</b>`;
