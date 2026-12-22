@@ -885,9 +885,9 @@ function leaderActions(p) {
   if (pl.faction === F.Nature) {
     const tw = abCells(AB.Treewalker);
     acts.push(['Древоходец (1 AP): телепорт на Лес в R3', tw.size > 0, () => setMode({ prompt: 'Древоходец: выберите Лес', cands: tw })]);
-    const og = b => setMode({ prompt: `Разрастание: гекс в R2 → ${b ? 'Река/Озеро' : 'Лес'} (5 G IM, по цепи от города 3 G IM)`,
+    const og = b => setMode({ prompt: `Разрастание: гекс в R2 → ${b ? 'Река/Озеро' : 'Лес'} (3 G IM, по цепи от города 2 G IM)`,
       cands: abCells(AB.Overgrowth, b), opts: [['Лес', () => og(0), b === 0], ['Река/Озеро', () => og(1), b === 1]] });
-    acts.push(['Разрастание (1 AP, 5 или 3 G IM)', abCells(AB.Overgrowth, 0).size > 0 || abCells(AB.Overgrowth, 1).size > 0, () => og(0)]);
+    acts.push(['Разрастание (1 AP, 3 или 2 G IM)', abCells(AB.Overgrowth, 0).size > 0 || abCells(AB.Overgrowth, 1).size > 0, () => og(0)]);
   } else if (pl.faction === F.Light) {
     const bl = targetsFor((t, id) => t === TG.Unit ? ab(AB.Bless, { target: t, tid: id }) : null);
     acts.push(['Благословение (1 AP, 1 W IM): 2 фишки союзнику в R2', bl.size > 0, () => setMode({ prompt: 'Благословение: выберите союзника', cands: bl })]);
