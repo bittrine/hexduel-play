@@ -166,7 +166,7 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
   function mineFirst(S) {
     const pl = S.players[S.active], colors = S.board[pl.leader_cell]?.colors ?? 0;
     const lack = pl.hand.some(r => r.kind === 1 && ['B', 'W', 'R', 'G'].some((k, i) =>
-      colors >> i & 1 && (cards.units[r.index].pm_lock[k] ?? 0) > pl.pm[i]));
+      colors >> i & 1 && (cards.units[r.index].pm_lock?.[k] ?? 0) > pl.pm[i]));
     if (!lack || M._hd_try(...cmdArgs(mineCmd)) !== 0) return null;
     const gathered = [...pl.pm, ...pl.pm_locked].reduce((x, y) => x + y, 0);
     const army = S.units.filter(u => u.alive && u.owner === S.active).length;
