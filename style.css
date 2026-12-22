@@ -1,7 +1,7 @@
 :root {
   --bg: #15131a; --panel: #1f1c26; --line: #36313f; --text: #e9e5ef; --dim: #9a93a6;
   --p0: #ff8a3d; --p1: #a77bff; --accent: #ffd45c;
-  --B: #000000; --W: #fff9c9; --R: #ff1f1f; --G: #1fcb3a;   /* mana = the pure factions' colours */
+  /* --B --W --R --G and the icons --im-* --pm-*: mana, set by game.js from catalog.json */
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* iOS Safari inflates text in landscape otherwise */
@@ -112,12 +112,12 @@ b.p0, b.p1, span.p0, span.p1 { margin: 0 3px; }
 /* Mana symbols: IM = silhouette tinted with the pip's text colour, PM = coloured medallion. */
 .pip.B::before, .pip.W::before, .pip.R::before, .pip.G::before { content: ''; width: 13px; height: 13px; margin-right: 2px;
   background: currentColor; -webkit-mask: var(--sym) center / contain no-repeat; mask: var(--sym) center / contain no-repeat; }
-.pip.B { --sym: url(mana/im_b.png); } .pip.W { --sym: url(mana/im_w.png); }
-.pip.R { --sym: url(mana/im_r.png); } .pip.G { --sym: url(mana/im_g.png); }
+.pip.B { --sym: var(--im-B); } .pip.W { --sym: var(--im-W); }
+.pip.R { --sym: var(--im-R); } .pip.G { --sym: var(--im-G); }
 .pip.pm { padding-left: 1px; }
 .pip.pm::before { width: 16px; height: 16px; background: var(--sym) center / contain no-repeat; -webkit-mask: none; mask: none; }
-.pip.pm.B { --sym: url(mana/pm_b.png); } .pip.pm.W { --sym: url(mana/pm_w.png); }
-.pip.pm.R { --sym: url(mana/pm_r.png); } .pip.pm.G { --sym: url(mana/pm_g.png); }
+.pip.pm.B { --sym: var(--pm-B); } .pip.pm.W { --sym: var(--pm-W); }
+.pip.pm.R { --sym: var(--pm-R); } .pip.pm.G { --sym: var(--pm-G); }
 .mana { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }
 
 #modal { position: fixed; inset: 0; background: #000a; display: flex; align-items: center; justify-content: center; z-index: 10; }
