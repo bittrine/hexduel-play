@@ -13,7 +13,10 @@ button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .4; cursor: default; }
 button.primary { background: #4a3a12; border-color: var(--accent); }
 .hidden { display: none !important; }
-.p0 { color: var(--p0); } .p1 { color: var(--p1); }
+.p0 { color: var(--p0); background: var(--p0-plate, transparent); } .p1 { color: var(--p1); background: var(--p1-plate, transparent); }
+b.p0, b.p1, span.p0, span.p1 { margin: 0 3px; }
+.p0, .p1 { border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.p0 { box-shadow: 0 0 0 3px var(--p0-plate, transparent); } .p1 { box-shadow: 0 0 0 3px var(--p1-plate, transparent); }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .spacer { flex: 1; }
 
@@ -128,11 +131,11 @@ button.primary { background: #4a3a12; border-color: var(--accent); }
 #netbar .bad { color: #ff7a7a; }
 #netbar button { padding: 2px 8px; font-size: 12px; }
 
-select.fac { font: inherit; font-size: 16px;   /* below 16px iOS Safari zooms the page on focus and stays zoomed */ background: #222; color: inherit; border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; }
+select.fac { font: inherit; font-size: 16px;   /* below 16px iOS Safari zooms the page on focus and stays zoomed */ background: #222; color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; }
 .spin { display: inline-block; width: 11px; height: 11px; border: 2px solid #9fd8b0; border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
 #netbar .act { color: #cfe9d6; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.aibox { font-size: 13px; font-weight: normal; color: var(--fg, #ddd); margin-left: 6px; }
+.aibox { font-size: 13px; font-weight: normal; color: inherit; margin-left: 6px; }
 a.btn { touch-action: manipulation; display: inline-flex; align-items: center; background: #2c2835; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px; color: inherit; text-decoration: none; font-size: 14px; }
 a.btn:hover { border-color: var(--accent); }
 
@@ -192,7 +195,7 @@ button.act-ic.off { opacity: .35; }
   .panel.foe:not(.open) > :not(h2):not(.more) { display: none; }
   .panel.foe:not(.open) { padding: 2px 8px; }
   .panel.foe:not(.open) h2 { margin: 0; font-size: 13px; }
-  .panel.foe:not(.open) h2 .sum { display: inline; margin-left: 8px; font-size: 12px; font-weight: normal; color: var(--text); }
+  .panel.foe:not(.open) h2 .sum { display: inline; margin-left: 8px; font-size: 12px; font-weight: normal; color: inherit; }
   .panel.foe:not(.open) .more { margin-top: -16px; }
   .panel.open { position: absolute; z-index: 5; left: 0; right: 0; max-height: 75%; overflow-y: auto; border-width: 0 0 2px;
     border-color: var(--accent); background: #1f1c26; box-shadow: 0 8px 24px #000c; font-size: 13px; }
