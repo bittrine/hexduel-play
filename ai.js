@@ -4,7 +4,7 @@
 // position that results (material, threats, pull towards the enemy city). The AI knows no card by name:
 // a spell is worth casting when some target makes the position better by more than the card in hand is worth.
 //
-// States per turn:  Leader: summon → spell → unlock PM (→ back to summon) → ability → economy → end
+// States per turn:  Leader: mine (the whole turn) or summon → spell → unlock PM (→ back to summon) → ability → economy → end
 //                   Movement: unit actives → move each unit once → end
 //                   Combat: unit actives → best attack while one helps → end
 // Chain open (it holds priority): the best response (enchant on the table, unit tap reaction) when it beats
@@ -13,6 +13,7 @@
 const INT_MIN = -2147483648;
 const MAX_STEPS = 40;                  // commands per phase, a guard against loops
 const GAIN = 15;                       // minimum improvement for a spell or an ability (1.5 material)
+const MINE_LEAD = 2;                   // see mineFirst
 const HAND_INDEX_SPELLS = new Set(['death.unholy_reanimation', 'neutral.salvage', 'nature.call_of_the_wild', 'death.blood_harvest']);
 // Spells that take two hexes: cell + extra[0] (Wildfire: forest + the hex that burns; Pyroclastic Surge: first two).
 const CELL_PAIR_SPELLS = new Set(['fire.wildfire', 'fire.pyroclastic_surge', 'nature.living_bridge', 'nature.bramble_wall',
@@ -159,20 +160,27 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
     st = -1;                                         // next(): back to the first state
     return { type: T.UnlockPm };
   }
-  // Spare AP: step the Leader onto a better tile (a source to mine), then mine.
+  const mineCmd = { type: T.Mine, a: NONE };
+  // Mining takes the Leader's whole turn, so it competes with summoning: mine first when a unit in hand waits
+  // for PM of this hex's colour and the units on the board are ahead of the PM gathered by MINE_LEAD.
+  function mineFirst(S) {
+    const pl = S.players[S.active], colors = S.board[pl.leader_cell]?.colors ?? 0;
+    const lack = pl.hand.some(r => r.kind === 1 && ['B', 'W', 'R', 'G'].some((k, i) =>
+      colors >> i & 1 && (cards.units[r.index].pm_lock[k] ?? 0) > pl.pm[i]));
+    if (!lack || M._hd_try(...cmdArgs(mineCmd)) !== 0) return null;
+    const gathered = [...pl.pm, ...pl.pm_locked].reduce((x, y) => x + y, 0);
+    const army = S.units.filter(u => u.alive && u.owner === S.active).length;
+    return army >= gathered + MINE_LEAD ? mineCmd : null;
+  }
+  // Nothing better to do: mine with a full turn, or step the Leader onto a better tile (a source) with spare AP.
   function economy(S) {
     const pl = S.players[S.active];
-    if (pl.ap < 1) return null;
-    const tile = S.board[pl.leader_cell];
-    if (!tile?.source && pl.ap >= 2 && !done.has('walk')) {
-      done.add('walk');
-      const cands = [];
-      for (let c = 0; c < CELLS; c++) cands.push({ type: T.LeaderMove, cell: c });
-      const c = best(cands, 1);
-      if (c) return c;
-    }
-    if (S.board[pl.leader_cell]?.colors && !done.has('mine')) { done.add('mine'); return { type: T.Mine, a: NONE }; }
-    return null;
+    if (M._hd_try(...cmdArgs(mineCmd)) === 0) return mineCmd;
+    if (pl.ap < 1 || S.board[pl.leader_cell]?.source || done.has('walk')) return null;
+    done.add('walk');
+    const cands = [];
+    for (let c = 0; c < CELLS; c++) cands.push({ type: T.LeaderMove, cell: c });
+    return best(cands, 1);
   }
   function move(S) {
     for (let i = 0; i < S.units.length; i++) {
@@ -196,7 +204,7 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
   }
 
   const MACHINE = {
-    0: [['summon', summon], ['spell', spell], ['unlock', unlock], ['ability', leaderAbility], ['unit', unitAbility], ['enchant', enchant], ['economy', economy]],
+    0: [['mine', mineFirst], ['summon', summon], ['spell', spell], ['unlock', unlock], ['ability', leaderAbility], ['unit', unitAbility], ['enchant', enchant], ['economy', economy]],
     1: [['unit', unitAbility], ['enchant', enchant], ['move', move]],
     2: [['unit', unitAbility], ['enchant', enchant], ['attack', attack]],
   };

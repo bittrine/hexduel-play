@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v56';
-import { makeAI } from './ai.js?v=v56';
-import { makeSFX, makeFX } from './fx.js?v=v56';
+import createHexduel from './hexduel.js?v=v55';
+import { makeAI } from './ai.js?v=v55';
+import { makeSFX, makeFX } from './fx.js?v=v55';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,16 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-// Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
-// viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
-const CAT = await (await fetch('catalog.json?v=v56')).json();
-const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
-const CARDS = {
-  units: CAT.units.map(u => ({ ...u, en: u.name.en, ru: u.name.ru, faction: CAT.core_factions.indexOf(u.faction),
-    pop: u.population, im: u.cost.im, pm_lock: u.cost.pm_lock })),
-  spells: CAT.spells.map(s => ({ ...s, en: s.name.en, ru: s.name.ru, faction: CAT.core_factions.indexOf(s.faction),
-    im: s.cost.im, pm: s.cost.pm, ap: s.cost.ap ?? 1, hp: s.cost.hp ?? 0, duration: s.duration_raw })),
-};
+const CARDS = await (await fetch('cards.json?v=v55')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -865,7 +856,7 @@ function leaderActions(p) {
   const can = c => tryCmd(c) === 0;
   const tile = S.board[pl.leader_cell];
   const tileCols = COLORS.map((_, i) => i).filter(i => tile && tile.colors >> i & 1);
-  acts.push(['Добыть (1 AP): +1 PM цвета гекса', can({ type: T.Mine, a: NONE }), () => {
+  acts.push(['Добыть (2 AP): +1 PM цвета гекса', can({ type: T.Mine, a: NONE }), () => {
     if (tileCols.length > 1)
       setMode({ prompt: 'Добыть: какой цвет', cands: new Map(), opts: tileCols.map(i => [COLOR_RU[i], () => doCmd({ type: T.Mine, a: i })]) });
     else doCmd({ type: T.Mine, a: NONE });
@@ -885,17 +876,17 @@ function leaderActions(p) {
   if (pl.faction === F.Nature) {
     const tw = abCells(AB.Treewalker);
     acts.push(['Древоходец (1 AP): телепорт на Лес в R3', tw.size > 0, () => setMode({ prompt: 'Древоходец: выберите Лес', cands: tw })]);
-    const og = b => setMode({ prompt: `Разрастание: гекс в R2 → ${b ? 'Река/Озеро' : 'Лес'} (3 G IM, по цепи от города 1 G IM)`,
+    const og = b => setMode({ prompt: `Разрастание: гекс в R2 → ${b ? 'Река/Озеро' : 'Лес'} (5 G IM, по цепи от города 3 G IM)`,
       cands: abCells(AB.Overgrowth, b), opts: [['Лес', () => og(0), b === 0], ['Река/Озеро', () => og(1), b === 1]] });
-    acts.push(['Разрастание (1 AP, 3 или 1 G IM)', abCells(AB.Overgrowth, 0).size > 0 || abCells(AB.Overgrowth, 1).size > 0, () => og(0)]);
+    acts.push(['Разрастание (1 AP, 5 или 3 G IM)', abCells(AB.Overgrowth, 0).size > 0 || abCells(AB.Overgrowth, 1).size > 0, () => og(0)]);
   } else if (pl.faction === F.Light) {
     const bl = targetsFor((t, id) => t === TG.Unit ? ab(AB.Bless, { target: t, tid: id }) : null);
     acts.push(['Благословение (1 AP, 1 W IM): 2 фишки союзнику в R2', bl.size > 0, () => setMode({ prompt: 'Благословение: выберите союзника', cands: bl })]);
     const cg = abCells(AB.Consecrate);
-    acts.push(['Освящение (1 AP, 3 W IM): соседний гекс → Святая земля', cg.size > 0, () => setMode({ prompt: 'Освящение: выберите гекс', cands: cg })]);
+    acts.push(['Освящение (1 AP, 5 W IM): соседний гекс → Святая земля', cg.size > 0, () => setMode({ prompt: 'Освящение: выберите гекс', cands: cg })]);
   } else if (pl.faction === F.Fire) {
     const cands = abCells(AB.Scorch);
-    acts.push(['Опаление (1 AP, 2 R IM): гекс в R2 → красный, 3 урона', cands.size > 0, () =>
+    acts.push(['Опаление (1 AP, 4 R IM): гекс в R2 → красный, 3 урона', cands.size > 0, () =>
       setMode({ prompt: 'Опаление: выберите гекс', cands })]);
   } else {
     const rd = b => setMode({ prompt: 'Поднять мертвеца: гекс рядом с Личом', cands: abCells(AB.RaiseDead, b),
@@ -903,7 +894,7 @@ function leaderActions(p) {
     acts.push(['Поднять мертвеца (1 AP)', abCells(AB.RaiseDead, 0).size > 0 || abCells(AB.RaiseDead, 1).size > 0, () => rd(0)]);
     acts.push(['Кровопускание (1 AP): 2 HP → 2 Крови', can(ab(AB.Bloodletting)), () => doCmd(ab(AB.Bloodletting))]);
     const ds = abCells(AB.Desecrate);
-    acts.push(['Осквернение (1 AP, 4 B IM): соседний гекс → чёрный', ds.size > 0, () =>
+    acts.push(['Осквернение (1 AP, 6 B IM): соседний гекс → чёрный', ds.size > 0, () =>
       setMode({ prompt: 'Осквернение: выберите гекс', cands: ds })]);
     acts.push(['Казнь: кликните Жнеца на поле', false, null]);
     const bc = (b, x) => ab(AB.BarrowCall, { b, extra: [x[0] ?? NONE, x[1] ?? NONE, NONE, NONE] });
