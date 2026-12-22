@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v57';
-import { makeAI } from './ai.js?v=v57';
-import { makeSFX, makeFX } from './fx.js?v=v57';
+import createHexduel from './hexduel.js?v=v58';
+import { makeAI } from './ai.js?v=v58';
+import { makeSFX, makeFX } from './fx.js?v=v58';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -15,7 +15,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
-const CAT = await (await fetch('catalog.json?v=v57')).json();
+const CAT = await (await fetch('catalog.json?v=v58')).json();
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, en: u.name.en, ru: u.name.ru, faction: CAT.core_factions.indexOf(u.faction),
@@ -903,14 +903,30 @@ function leaderActions(p) {
     acts.push(['Поднять мертвеца (1 AP)', abCells(AB.RaiseDead, 0).size > 0 || abCells(AB.RaiseDead, 1).size > 0, () => rd(0)]);
     acts.push(['Кровопускание (1 AP): 2 HP → 2 Крови', can(ab(AB.Bloodletting)), () => doCmd(ab(AB.Bloodletting))]);
     const ds = abCells(AB.Desecrate);
-    acts.push(['Осквернение (1 AP, 6 B IM): соседний гекс → чёрный', ds.size > 0, () =>
-      setMode({ prompt: 'Осквернение: выберите гекс', cands: ds })]);
+    acts.push(['Осквернение (1 AP, 6 B IM): соседний гекс → чёрный, юнит из сброса в руку', ds.size > 0, () => desecrate(pl, ab)]);
     acts.push(['Казнь: кликните Жнеца на поле', false, null]);
     const bc = (b, x) => ab(AB.BarrowCall, { b, extra: [x[0] ?? NONE, x[1] ?? NONE, NONE, NONE] });
     const bcOk = pl.discard.some((_, i) => can(bc(0, [i])) || can(bc(1, [i])));
     acts.push(['Зов Кургана (1 AP, 1 B IM, 1 Кровь; нужен Драугр): карта из сброса в руку или 2 в колоду', bcOk, () => barrowCall(p, bc)]);
   }
   return acts;
+}
+
+// Desecrate: first the unit that comes back from the discard (if there is one), then the hex.
+function desecrate(pl, ab) {
+  const pickHex = x => setMode({ prompt: 'Осквернение: выберите гекс',
+    cands: cellsFor(c => ab(AB.Desecrate, { cell: c, extra: [x, NONE, NONE, NONE] })) });
+  const units = pl.discard.map((r, i) => [r, i]).filter(([r]) => r.kind === 1);
+  if (!units.length) return pickHex(NONE);
+  openModal('Осквернение: какой юнит вернуть в руку', body => {
+    const wrap = document.createElement('div'); wrap.className = 'cards small';
+    for (const [r, i] of units) {
+      const el = cardEl(r, { small: true });
+      el.onclick = () => { closeModal(); pickHex(i); };
+      wrap.appendChild(el);
+    }
+    body.appendChild(wrap);
+  });
 }
 
 // Barrow Call: one card from the discard back to hand, or up to two shuffled into the deck.
