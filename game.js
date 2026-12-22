@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v54';
-import { makeAI } from './ai.js?v=v54';
-import { makeSFX, makeFX } from './fx.js?v=v54';
+import createHexduel from './hexduel.js?v=v56';
+import { makeAI } from './ai.js?v=v56';
+import { makeSFX, makeFX } from './fx.js?v=v56';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,16 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v54')).json();
+// Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
+// viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
+const CAT = await (await fetch('catalog.json?v=v56')).json();
+const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
+const CARDS = {
+  units: CAT.units.map(u => ({ ...u, en: u.name.en, ru: u.name.ru, faction: CAT.core_factions.indexOf(u.faction),
+    pop: u.population, im: u.cost.im, pm_lock: u.cost.pm_lock })),
+  spells: CAT.spells.map(s => ({ ...s, en: s.name.en, ru: s.name.ru, faction: CAT.core_factions.indexOf(s.faction),
+    im: s.cost.im, pm: s.cost.pm, ap: s.cost.ap ?? 1, hp: s.cost.hp ?? 0, duration: s.duration_raw })),
+};
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -22,58 +31,37 @@ const T = { EndPhase: 0, Mine: 1, LeaderMove: 2, Summon: 3, Alchemy: 4, Ritual: 
             Push: 14 };
 const AB = { Scorch: 0, RaiseDead: 1, Bloodletting: 2, Desecrate: 3, Execute: 4,
              Treewalker: 5, Overgrowth: 6, Bless: 7, Consecrate: 8, BarrowCall: 9 };
-// Factions (hexduel::Faction) playable in the prototype.
+// Factions (hexduel::Faction) with rules of their own in this file.
 const F = { Death: 0, Light: 1, Fire: 2, Nature: 3 };
-// Official faction names (GDD v4.26); FELEM = the old element name, shown next to it where there is room.
-const FNAME = ['Darkborn', 'Sunchosen', 'Unquenched', 'Wildgrown'];
-const FELEM = ['Смерть', 'Свет', 'Огонь', 'Лес'];
-const FLEADER = ['Лич', 'Святая', 'Пиромант', 'Волхв'];
-const FLEADER_ART = ['death/lich', 'light/saint', 'fire/pyromancer', 'nature/druid'];
-const FICON = ['🩸', '✚', '🔥', '🌿'];
-const PLAYABLE = [F.Fire, F.Death, F.Nature, F.Light];
+const PLAYABLE = CAT.playable.map(id => CAT.core_factions.indexOf(id));
+const facOption = f => `<option value="${f}">${FACT[f].name_en} (${FACT[f].name_ru}) — ${FACT[f].leader.name}</option>`;
 const TG = { Unit: 0, Leader: 1, City: 2, Ground: 3 };
 const PH = { Leader: 0, Movement: 1, Combat: 2, GameOver: 3 };
 const NONE = 255;
 const COLORS = ['B', 'W', 'R', 'G'];
 const COLOR_RU = ['Чёрная', 'Белая', 'Красная', 'Зелёная'];
-// Faction palette. Tile art (assets/tiles) is one ink drawing per colour set, tinted with that set's faction colour.
-const TILE_COLOR = {
-  b: '#000000',   // Death: black (drawn as a negative, see paintArt)
-  w: '#fff9c9',   // Light: pale yellow, almost white
-  r: '#ff1f1f',   // Fire: red
-  g: '#1fcb3a',   // Nature (forest): green
-  wr: '#ff8000',  // Order: bright orange
-  rg: '#8f4310',  // Mountain Masters: saturated brown
-  bw: '#c29bff',  // Architects: light violet
-  wg: '#c6e81e',  // Elves: chrysolite
-  br: '#7d0025',  // Inferno (demons): dark crimson
-  bg: '#00523a',  // Myrkviðr: dark green, slightly blue
-};
-const BLACK_LIGHTS = '#a8a8a8';  // the lightest tone of art on black tiles
-const RIVER_COLOR = '#6cb8e0';   // Nature River / Lake: lake art (g2) under a water tint
-const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
-const TILE_HAVE = new Set(['b', 'w', 'r', 'g', 'bw', 'br', 'bg', 'wr', 'rg', 'wg']);
+for (const [c, m] of Object.entries(CAT.mana)) {   // mana pips (style.css)
+  const css = document.documentElement.style;
+  css.setProperty(`--${c}`, m.color); css.setProperty(`--im-${c}`, `url(${m.im})`); css.setProperty(`--pm-${c}`, `url(${m.pm})`);
+}
+// Tile art is one ink drawing per colour set, tinted with the colour of the faction that owns the set.
+const TILE_FACTION = new Map(FACT.map(f => [f.mask, f]));
+const RIVER = 2;   // Nature's tile subtype River / Lake
 // Tile art is 554x640; a single bilinear drawImage minifying it 4-8x aliases the ink lines into mush.
 // Keep a halving pyramid per tile and draw from the smallest level at least as big as the target.
 const tilePyr = new Map();
-// Extra art variants per tile set (<key>2.webp, ...); a cell always shows the same one.
-const TILE_VARIANTS = { b: 2 };   // random art variants per cell; Nature picks by subtype (tileImg)
-function tileImg(mask, px, cell = 0, sub = 0) {
-  let k = TILE_KEYS[mask];
-  if (!TILE_HAVE.has(k)) return null;
-  if (k === 'g') return sub === 2 ? pyramid('g2', 'tiles/g2.webp', px) : pyramid('g', 'tiles/g.webp', px);   // River/Lake = lake art, Forest = forest art
-  const nv = TILE_VARIANTS[k] || 1, v = nv > 1 ? ((cell * 2654435761) >>> 0) % 7 % nv : 0;
-  if (v) k += v + 1;
-  return pyramid(k, `tiles/${k}.webp`, px);
+// Art and tint of a board tile; a cell always shows the same one of several drawings.
+function tileLook(t, cell) {
+  const f = TILE_FACTION.get(t.colors);
+  if (!f) return { color: '#777' };
+  if (f.river && t.sub === RIVER) return { art: f.river.tile, color: f.river.color };
+  const n = f.tiles.length;
+  return { art: f.tiles[n > 1 ? ((cell * 2654435761) >>> 0) % 7 % n : 0], color: f.color };
 }
-// City art per faction (assets/towns), tinted like that faction's tiles.
-const TOWN = ['death', 'light', 'fire', 'nature'];
-const FTILE = ['b', 'w', 'r', 'g'];
-const townImg = (f, px) => TOWN[f] ? pyramid('town_' + TOWN[f], `towns/${TOWN[f]}.webp`, px) : null;
-function pyramid(k, src, px) {
+function pyramid(src, px) {
   const im = img(src);
   if (!im.complete || !im.naturalWidth) return null;
-  if (!tilePyr.has(k)) {
+  if (!tilePyr.has(src)) {
     const lv = [im];
     for (let w = im.naturalWidth, h = im.naturalHeight; h > 48;) {
       w = Math.round(w / 2); h = Math.round(h / 2);
@@ -81,9 +69,9 @@ function pyramid(k, src, px) {
       const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(lv[lv.length - 1], 0, 0, w, h);
       lv.push(c);
     }
-    tilePyr.set(k, lv);
+    tilePyr.set(src, lv);
   }
-  const lv = tilePyr.get(k);
+  const lv = tilePyr.get(src);
   let best = lv[0];
   for (const l of lv) if ((l.height ?? l.naturalHeight) >= px) best = l;
   return best;
@@ -94,7 +82,7 @@ function paintArt(tex, color, x, y, s) {
   const fill = (op, c) => { ctx.globalCompositeOperation = op; ctx.fillStyle = c; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); };
   fill('source-over', '#fff');
   ctx.drawImage(tex, x - s * Math.sqrt(3) / 2, y - s, s * Math.sqrt(3), 2 * s);
-  if (color === '#000000') { fill('difference', '#fff'); fill('multiply', BLACK_LIGHTS); }
+  if (color === '#000000') { fill('difference', '#fff'); fill('multiply', CAT.black_lights); }
   else fill('multiply', color);
   ctx.globalCompositeOperation = 'source-over';
 }
@@ -107,16 +95,14 @@ const LEADER = ['Пиромант', 'Лич'];
 let FAC = [F.Fire, F.Death];
 function setFactions(f) {
   FAC = [...f];
-  for (let p = 0; p < 2; p++) { PNAME[p] = FNAME[f[p]] ?? `Игрок ${p + 1}`; LEADER[p] = FLEADER[f[p]] ?? 'Лидер'; }
+  for (let p = 0; p < 2; p++) { PNAME[p] = FACT[f[p]].name_en; LEADER[p] = FACT[f[p]].leader.name; }
   for (let p = 0; p < 2; p++) {
-    PCOL[p] = FCOL[f[p]]?.[p === 1 && f[0] === f[1] ? 1 : 0] ?? ['#ff8a3d', '#a77bff'][p];
+    PCOL[p] = FACT[f[p]][p === 1 && f[0] === f[1] ? 'color_mirror' : 'color'];   // in a mirror match player 2 takes the second shade
     const css = document.documentElement.style;
     css.setProperty('--p' + p, PCOL[p]);
     css.setProperty('--p' + p + '-plate', isDark(PCOL[p]) ? PALE : 'transparent');
   }
 }
-// Player colour = faction colour (Death, Light, Fire, Nature); in a mirror match player 2 takes the second shade.
-const FCOL = [['#000000', '#4a4a55'], ['#fff9c9', '#ffd966'], ['#ff1f1f', '#ff9a3d'], ['#1fcb3a', '#2fae8a']];
 // A dark player colour (Death's black) is lost on the dark UI: its text gets a pale plate, its lines a pale edge.
 const PALE = '#e9e5ef';
 const isDark = c => [1, 3, 5].reduce((l, i, k) => l + parseInt(c.slice(i, i + 2), 16) * [.299, .587, .114][k], 0) < 90;
@@ -353,14 +339,9 @@ const unitCard = i => CARDS.units[i];
 const spellCard = i => CARDS.spells[i];
 const cardOf = ref => ref.kind === 1 ? unitCard(ref.index) : spellCard(ref.index);
 const nameOf = c => c.ru || c.en || c.id;
-const unitName = u => u.elemental ? 'Элементаль маны' : nameOf(unitCard(u.card.index));
-const ELEMENTAL_ART = 'art/neutral/mana_elemental.webp';
-// Card art: art/<faction>/<slug>.webp; cards.json marks the cards that have it (see gen_cardinfo.py).
-const art = c => {
-  if (c.id === 'neutral.summon_elemental') return ELEMENTAL_ART;   // same picture as its token
-  return c.art ? `art/${c.id.replace('.', '/')}.webp` : null;
-};
-const leaderArt = p => `art/${FLEADER_ART[FAC[p]]}.webp`;
+const unitName = u => u.elemental ? ELEMENTAL.name_ru : nameOf(unitCard(u.card.index));
+const ELEMENTAL = CAT.tokens.mana_elemental;
+const leaderCard = p => CARDS.units.find(u => u.id === FACT[FAC[p]].leader.id);
 function pips(cost, cls = '') {
   return Object.entries(cost || {}).filter(([, v]) => v).map(([k, v]) =>
     `<span class="pip ${k === 'any' ? 'any' : k} ${cls}">${v}</span>`).join('');
@@ -374,7 +355,7 @@ function cardEl(ref, { small = false, off = false } = {}) {
   const c = cardOf(ref);
   const el = document.createElement('div');
   el.className = 'card' + (off ? ' off' : '');
-  const a = art(c);
+  const a = c.art;
   let sub;
   if (ref.kind === 1) {
     const p = c.profiles[ref.copy]?.[0] ?? c.profiles[0][0];
@@ -382,7 +363,7 @@ function cardEl(ref, { small = false, off = false } = {}) {
   } else {
     sub = `Заклинание${c.range != null && c.range !== 'none' ? ' · R' + c.range : ''}${c.ap === 0 ? ' · 0 AP' : ''}`;
   }
-  const icon = FICON[c.faction] ?? '✦';
+  const icon = (FACT[c.faction] ?? CAT.factions.find(f => f.id === 'neutral')).icon;
   el.innerHTML = `<div class="art ${a ? '' : 'spell'}" ${a ? `style="background-image:url(${a})"` : ''}>${a ? '' : icon}
       <div class="cost">${costHtml(c)}</div></div>
       <div class="cap"><div class="name">${nameOf(c)}</div><div class="sub">${sub}</div></div>`;
@@ -411,7 +392,7 @@ const TRIG_ICON = { 1: '⛓', 2: '🛡', 4: '☀', 8: '✟' };
 function detailUnit(i) {
   const u = S.units[i];
   if (u.elemental) {
-    $('detail').innerHTML = `<h3>Элементаль маны</h3>❤${u.hp}/${u.max_hp} ⚔${u.atk} ➜${u.speed} 🛡${u.def} ◎${u.range}\nСчётчики: ${u.counters}`;
+    $('detail').innerHTML = `<h3>${ELEMENTAL.name_ru}</h3>❤${u.hp}/${u.max_hp} ⚔${u.atk} ➜${u.speed} 🛡${u.def} ◎${u.range}\nСчётчики: ${u.counters}`;
     return;
   }
   const st = [];
@@ -1182,17 +1163,13 @@ function draw() {
     const cols = COLORS.map((_, i) => i).filter(i => t.colors >> i & 1);
     ctx.save(); hexPath(x, y, s * 0.97); ctx.clip();
     if (t.kind === 2) {
-      const f = FAC[t.owner], tex = townImg(f, 2 * s * dpr);
+      const f = FACT[FAC[t.owner]], tex = pyramid(f.town, 2 * s * dpr);
       ctx.fillStyle = '#2a2530'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
-      if (tex) {
-        // the Death city drawing is mostly black ink already: grey paper is enough, a negative would turn it pale
-        paintArt(tex, f === F.Death ? BLACK_LIGHTS : TILE_COLOR[FTILE[f]], x, y, s);
-      }
+      if (tex) paintArt(tex, f.town_color, x, y, s);
     }
     else if (!cols.length) { ctx.fillStyle = '#5b5762'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else {
-      const tex = tileImg(t.colors, 2 * s * dpr, c, t.sub);
-      const color = t.colors === 8 && t.sub === 2 ? RIVER_COLOR : TILE_COLOR[TILE_KEYS[t.colors]] ?? '#777';
+      const { art, color } = tileLook(t, c), tex = art && pyramid(art, 2 * s * dpr);
       if (tex) paintArt(tex, color, x, y, s);
       else { ctx.fillStyle = color; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     }
@@ -1264,14 +1241,13 @@ function fxFrame() {
 }
 
 // Standing figures cut out of the art (assets/sprites); a unit without one is drawn as a round token.
+// -> { src, facing }: facing 1 = looks right, -1 = left, 0 = at the viewer (never flipped).
 const spriteOf = it => {
-  if (it.leader !== undefined) return `sprites/${FLEADER_ART[FAC[it.leader]]}.webp`;
+  if (it.leader !== undefined) return leaderCard(it.leader).sprites?.[0];
   const u = S.units[it.unit];
-  if (u.elemental) return 'sprites/neutral/mana_elemental.webp';
-  const [f, slug] = unitCard(u.card.index).id.split('.');
-  // Medveditsa has a figure per form: woman in a bear pelt / the bear itself
-  if (slug === 'shapeshifter_she_bear' && u.form) return `sprites/${f}/${slug}_bear.webp`;
-  return `sprites/${f}/${slug}.webp`;
+  if (u.elemental) return ELEMENTAL.sprite;
+  const sp = unitCard(u.card.index).sprites;
+  return sp?.[u.form ? 1 : 0] ?? sp?.[0];   // Medveditsa has a figure per form: woman in a bear pelt / the bear itself
 };
 // A piece that can still act now: a dashed gold ring (solid gold = a target to pick, white = selected).
 function readyRing(path, on) {
@@ -1280,16 +1256,16 @@ function readyRing(path, on) {
   ctx.shadowColor = '#ffd45c'; ctx.shadowBlur = 8; path(); ctx.stroke(); ctx.restore();
 }
 function drawToken(x, y, r, it, hl, ready) {
-  const sp = img(spriteOf(it));
-  if (sp.complete && sp.naturalWidth) return drawStandee(x, y, r, it, hl, sp, ready);
+  const sprite = spriteOf(it), sp = sprite && img(sprite.src);
+  if (sp?.complete && sp.naturalWidth) return drawStandee(x, y, r, it, hl, sp, sprite.facing, ready);
   const s = view.size;
   let owner, src, label = '', dim = false, badge = '';
   if (it.leader !== undefined) {
-    owner = it.leader; src = leaderArt(owner);
+    owner = it.leader; src = leaderCard(owner).art;
     const pl = S.players[owner]; label = `♛${pl.leader_hp}`;
   } else {
     const u = S.units[it.unit]; owner = u.owner;
-    src = u.elemental ? ELEMENTAL_ART : art(unitCard(u.card.index));
+    src = u.elemental ? ELEMENTAL.art : unitCard(u.card.index).art;
     label = `${u.atk}/${u.hp}`;
     dim = u.tapped || (u.sick && !u.elemental);
     if (u.fire) badge += '🔥' + u.fire;
@@ -1337,12 +1313,8 @@ function tokenInfo(it) {
     if (u.charm) badge += '💘';
   return { owner: u.owner, label: `${u.atk}/${u.hp}`, dim: u.tapped || (u.sick && !u.elemental), badge };
 }
-// Which way each sprite's art looks: 1 right, -1 left (others face the viewer and are never flipped).
-const SPRITE_FACING = { 'death/gargoyle': 1, 'death/ghoul': -1, 'fire/dragonslayer': 1, 'fire/fire_salamander': 1, 'fire/pyromancer': -1,
-  'light/saint': -1, 'nature/druid': 1, 'nature/rusalka': -1, 'nature/shapeshifter_she_bear_bear': 1, 'nature/wild_boar': 1,
-  'neutral/mana_elemental': 1 };
 // A figure standing on a coloured base: base colour and glow = owner; a figure that looks sideways turns to the board's centre.
-function drawStandee(x, y, r, it, hl, sp, ready) {
+function drawStandee(x, y, r, it, hl, sp, face, ready) {
   const s = view.size, { owner, label, dim, badge } = tokenInfo(it);
   const leader = it.leader !== undefined;
   const footY = y + r * 0.75, bw = r * 0.95, bh = r * 0.36;
@@ -1361,7 +1333,6 @@ function drawStandee(x, y, r, it, hl, sp, ready) {
   ctx.globalAlpha = dim ? 0.55 : 1;
   ctx.shadowColor = PCOL[owner]; ctx.shadowBlur = Math.max(5, r * 0.25);
   ctx.translate(x, footY + bh * 0.3);
-  const face = SPRITE_FACING[sp.src.split('/sprites/')[1]?.replace('.webp', '')] ?? 0;
   const want = x < view.ox - s * 0.3 ? 1 : x > view.ox + s * 0.3 ? -1 : owner === 0 ? 1 : -1;
   if (face && face !== want) ctx.scale(-1, 1);
   ctx.drawImage(sp, -w / 2, -h, w, h);
@@ -1428,7 +1399,7 @@ function draft(resume) {
   setFactions(resume?.f ?? FAC);
   for (let p = 0; p < 2; p++) {
     const sel = $('fac' + p);
-    sel.innerHTML = PLAYABLE.map(f => `<option value="${f}">${FNAME[f]} (${FELEM[f]}) — ${FLEADER[f]}</option>`).join('');
+    sel.innerHTML = PLAYABLE.map(facOption).join('');
     sel.value = FAC[p];
     sel.onchange = () => {
       const f = [...FAC]; f[p] = +sel.value;
@@ -1510,7 +1481,7 @@ function deckBuilder(p, faction, drafted, done, title = '') {
   // Shown along the tempo curve (tools/spell_order.py); the mask bits keep the pool's own order.
   const byOrder = (a, b) => CARDS.spells[a[0].index].order - CARDS.spells[b[0].index].order;
   const render = () => {
-    $('deck-who').innerHTML = `<b class="p${p}">Игрок ${p + 1}</b> — ${FNAME[faction]}${title}`;
+    $('deck-who').innerHTML = `<b class="p${p}">Игрок ${p + 1}</b> — ${FACT[faction].name_en}${title}`;
     const body = $('deck-body'); body.innerHTML = '';
     const group = (label, cards, tag = 'h4') => {
       const h = document.createElement(tag); h.innerHTML = label; body.appendChild(h);
@@ -1534,7 +1505,7 @@ function deckBuilder(p, faction, drafted, done, title = '') {
     });
     const spells = pool.map((sp, j) => [{ kind: 2, index: sp, copy: 0 }, s >> j & 1, () => { s ^= 1 << j; }]).sort(byOrder);
     group(`Заклинания фракции: <b>${nbits(s)}/8</b>`, []);
-    CARDS.spell_tiers.forEach((t, i) => {
+    CAT.spell_tiers.forEach((t, i) => {
       const cards = spells.filter(([ref]) => CARDS.spells[ref.index].tempo === i);
       if (cards.length) group(`${t.name} <small>${t.mana}</small> · <b>${cards.filter(c => c[1]).length}</b>`, cards, 'h5');
     });
@@ -1632,7 +1603,7 @@ canvas.addEventListener('mousemove', e => {
   const t = tokens.find(t => Math.hypot(t.x - x, t.y - y) <= t.r);
   if (!t) return;
   if (t.key[0] === 'u') detailUnit(+t.key.slice(1));
-  else { const p = +t.key.slice(1); $('detail').innerHTML = `<h3>${LEADER[p]} (${PNAME[p]})</h3>❤ ${S.players[p].leader_hp}/15 · 🛡 2\n\n${esc(unitCard(CARDS.units.findIndex(u => u.id === FLEADER_ART[FAC[p]].replace('/', '.'))).text)}`; }
+  else { const p = +t.key.slice(1); $('detail').innerHTML = `<h3>${LEADER[p]} (${PNAME[p]})</h3>❤ ${S.players[p].leader_hp}/15 · 🛡 2\n\n${esc(leaderCard(p).text)}`; }
 });
 $('btn-next').onclick = () => doCmd({ type: S.chain.length ? T.Pass : T.EndPhase });
 $('btn-undo').onclick = undo;
@@ -1934,7 +1905,7 @@ function renderLobby() {
     const opts = PLAYABLE.filter(f => f !== other || p === 0);
     const cur = L.f[p] >= 0 ? L.f[p] : (sel.dataset.choice !== undefined && opts.includes(+sel.dataset.choice) ? +sel.dataset.choice : opts.find(f => f !== L.f[0]));
     sel.innerHTML = (L.f[p] < 0 && p !== me ? '<option value="-1">выбирает…</option>' : '') +
-      opts.map(f => `<option value="${f}">${FNAME[f]} (${FELEM[f]}) — ${FLEADER[f]}</option>`).join('');
+      opts.map(facOption).join('');
     sel.value = L.f[p] < 0 && p !== me ? -1 : cur;
     sel.disabled = !(L.stage === 'faction' && p === me && (me === 1 || L.f[1] < 0));
     sel.onchange = () => {
