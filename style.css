@@ -1,7 +1,7 @@
 :root {
   --bg: #15131a; --panel: #1f1c26; --line: #36313f; --text: #e9e5ef; --dim: #9a93a6;
   --p0: #ff8a3d; --p1: #a77bff; --accent: #ffd45c;
-  --B: #2d2438; --W: #efe9d8; --R: #cf4a2c; --G: #3f8d3b;
+  --B: #000000; --W: #fff9c9; --R: #ff1f1f; --G: #1fcb3a;   /* mana = the pure factions' colours */
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* iOS Safari inflates text in landscape otherwise */
@@ -103,8 +103,8 @@ b.p0, b.p1, span.p0, span.p1 { margin: 0 3px; }
 #draft-detail h3 { margin: 0 0 2px; font-size: 15px; }
 .pip { display: inline-flex; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; align-items: center;
   justify-content: center; font-size: 11px; font-weight: 700; border: 1px solid #0008; }
-.pip.B { background: var(--B); color: #fff; } .pip.W { background: var(--W); color: #222; }
-.pip.R { background: var(--R); color: #fff; } .pip.G { background: var(--G); color: #fff; }
+.pip.B { background: var(--B); color: #fff; border-color: #fff5; } .pip.W { background: var(--W); color: #222; }
+.pip.R { background: var(--R); color: #fff; } .pip.G { background: var(--G); color: #10240f; }
 .pip.any { background: #777; color: #fff; } .pip.hp { background: #8b1d2c; color: #fff; }
 .pip.lock { outline: 1px dashed #fff8; }
 /* Mana symbols: IM = silhouette tinted with the pip's text colour, PM = coloured medallion. */
