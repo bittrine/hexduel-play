@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v51';
-import { makeAI } from './ai.js?v=v51';
-import { makeSFX, makeFX } from './fx.js?v=v51';
+import createHexduel from './hexduel.js?v=v52';
+import { makeAI } from './ai.js?v=v52';
+import { makeSFX, makeFX } from './fx.js?v=v52';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v51')).json();
+const CARDS = await (await fetch('cards.json?v=v52')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -36,19 +36,20 @@ const PH = { Leader: 0, Movement: 1, Combat: 2, GameOver: 3 };
 const NONE = 255;
 const COLORS = ['B', 'W', 'R', 'G'];
 const COLOR_RU = ['Чёрная', 'Белая', 'Красная', 'Зелёная'];
-// Tile art (assets/tiles): one ink drawing per colour set, tinted with that set's faction colour.
+// Faction palette. Tile art (assets/tiles) is one ink drawing per colour set, tinted with that set's faction colour.
 const TILE_COLOR = {
-  b: '#c9b8de',   // Death: pale deathly lilac
-  w: '#f4e7c5',   // Light: cream
-  r: '#e0201b',   // Fire: saturated scarlet
-  g: '#6fcf6a',   // Nature (forest): light green
-  wr: '#ff8a12',  // Order: bright orange
-  rg: '#8a5a32',  // Mountain Masters: brown
-  bw: '#9c9c9c',  // Architects: grey
-  wg: '#b5d334',  // Elves: chrysolite
-  br: '#9b1730',  // Inferno (demons): crimson
-  bg: '#1f5a2e',  // Myrkviðr: dark green
+  b: '#000000',   // Death: black (drawn as a negative, see paintArt)
+  w: '#fff9c9',   // Light: pale yellow, almost white
+  r: '#ff1f1f',   // Fire: red
+  g: '#1fcb3a',   // Nature (forest): green
+  wr: '#ff8000',  // Order: bright orange
+  rg: '#8f4310',  // Mountain Masters: saturated brown
+  bw: '#c29bff',  // Architects: light violet
+  wg: '#c6e81e',  // Elves: chrysolite
+  br: '#7d0025',  // Inferno (demons): dark crimson
+  bg: '#00523a',  // Myrkviðr: dark green, slightly blue
 };
+const BLACK_LIGHTS = '#a8a8a8';  // the lightest tone of art on black tiles
 const RIVER_COLOR = '#6cb8e0';   // Nature River / Lake: lake art (g2) under a water tint
 const TILE_KEYS = { 1: 'b', 2: 'w', 4: 'r', 8: 'g', 3: 'bw', 5: 'br', 9: 'bg', 6: 'wr', 10: 'wg', 12: 'rg' };
 const TILE_HAVE = new Set(['b', 'w', 'r', 'g', 'bw', 'br', 'bg', 'wr', 'rg', 'wg']);
@@ -87,6 +88,16 @@ function pyramid(k, src, px) {
   for (const l of lv) if ((l.height ?? l.naturalHeight) >= px) best = l;
   return best;
 }
+// Fills the clipped hex at x, y with ink art tinted by color. Ink on black would vanish, so black gets a negative:
+// pale lines on a black ground.
+function paintArt(tex, color, x, y, s) {
+  const fill = (op, c) => { ctx.globalCompositeOperation = op; ctx.fillStyle = c; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); };
+  fill('source-over', '#fff');
+  ctx.drawImage(tex, x - s * Math.sqrt(3) / 2, y - s, s * Math.sqrt(3), 2 * s);
+  if (color === '#000000') { fill('difference', '#fff'); fill('multiply', BLACK_LIGHTS); }
+  else fill('multiply', color);
+  ctx.globalCompositeOperation = 'source-over';
+}
 const ERR = ['ок', 'игра окончена', 'не та фаза', 'нет AP', 'неверный выбор', 'сюда нельзя', 'не хватает маны',
              'лимит населения', 'юнит не готов', 'вне радиуса', 'Лидер мёртв', 'ещё не реализовано',
              'неверная цель', 'не хватает Крови'];
@@ -99,11 +110,21 @@ function setFactions(f) {
   for (let p = 0; p < 2; p++) { PNAME[p] = FNAME[f[p]] ?? `Игрок ${p + 1}`; LEADER[p] = FLEADER[f[p]] ?? 'Лидер'; }
   for (let p = 0; p < 2; p++) {
     PCOL[p] = FCOL[f[p]]?.[p === 1 && f[0] === f[1] ? 1 : 0] ?? ['#ff8a3d', '#a77bff'][p];
-    document.documentElement.style.setProperty('--p' + p, PCOL[p]);
+    const css = document.documentElement.style;
+    css.setProperty('--p' + p, PCOL[p]);
+    css.setProperty('--p' + p + '-plate', isDark(PCOL[p]) ? PALE : 'transparent');
   }
 }
 // Player colour = faction colour (Death, Light, Fire, Nature); in a mirror match player 2 takes the second shade.
-const FCOL = [['#b9a2ff', '#7e5fd6'], ['#ffd966', '#fff4c9'], ['#ff5533', '#ff9a3d'], ['#6fdc6f', '#2fae8a']];
+const FCOL = [['#000000', '#4a4a55'], ['#fff9c9', '#ffd966'], ['#ff1f1f', '#ff9a3d'], ['#1fcb3a', '#2fae8a']];
+// A dark player colour (Death's black) is lost on the dark UI: its text gets a pale plate, its lines a pale edge.
+const PALE = '#e9e5ef';
+const isDark = c => [1, 3, 5].reduce((l, i, k) => l + parseInt(c.slice(i, i + 2), 16) * [.299, .587, .114][k], 0) < 90;
+// Strokes the current path in player p's colour.
+function strokeOwner(p, width) {
+  ctx.lineWidth = width + 2.5; ctx.strokeStyle = isDark(PCOL[p]) ? PALE : '#000b'; ctx.stroke();   // edge: the colour may match the tile
+  ctx.lineWidth = width; ctx.strokeStyle = PCOL[p]; ctx.stroke();
+}
 const PCOL = ['#ff8a3d', '#a77bff'];
 const PHASE_RU = ['Лидер', 'Движение', 'Бой'];
 const SLOT_RU = { mage: 'Маг', dd1: 'T1 DD', tank1: 'T1 Танк', dd2: 'T2 DD', tank2: 'T2 Танк', beast: 'Зверь' };
@@ -1023,7 +1044,7 @@ function renderVictory() {
   let title = 'ПОБЕДА!', sub = `<b class="p${w}">${PNAME[w]} — ${LEADER[w]}</b> побеждает. ${why}.`;
   if (net.on) title = w === net.me ? 'ПОБЕДА!' : 'ПОРАЖЕНИЕ';
   else if (save?.ai?.[w] && !save?.ai?.[l]) title = 'ПОРАЖЕНИЕ';
-  el.style.setProperty('--vc', title === 'ПОРАЖЕНИЕ' ? '#c33' : getComputedStyle(document.documentElement).getPropertyValue('--p' + w));
+  el.style.setProperty('--vc', title === 'ПОРАЖЕНИЕ' ? '#c33' : isDark(PCOL[w]) ? PALE : PCOL[w]);
   $('v-title').textContent = title;
   $('v-sub').innerHTML = sub;
   el.classList.remove('hidden');
@@ -1164,30 +1185,22 @@ function draw() {
       const f = FAC[t.owner], tex = townImg(f, 2 * s * dpr);
       ctx.fillStyle = '#2a2530'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
       if (tex) {
-        ctx.fillStyle = '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
-        ctx.drawImage(tex, x - s * Math.sqrt(3) / 2, y - s, s * Math.sqrt(3), 2 * s);
-        ctx.globalCompositeOperation = 'multiply';
-        ctx.fillStyle = TILE_COLOR[FTILE[f]]; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
-        ctx.globalCompositeOperation = 'source-over';
+        // the Death city drawing is mostly black ink already: grey paper is enough, a negative would turn it pale
+        paintArt(tex, f === F.Death ? BLACK_LIGHTS : TILE_COLOR[FTILE[f]], x, y, s);
       }
     }
     else if (!cols.length) { ctx.fillStyle = '#5b5762'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     else {
       const tex = tileImg(t.colors, 2 * s * dpr, c, t.sub);
-      if (tex) {
-        ctx.fillStyle = '#fff'; ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
-        ctx.drawImage(tex, x - s * Math.sqrt(3) / 2, y - s, s * Math.sqrt(3), 2 * s);
-        ctx.globalCompositeOperation = 'multiply';
-      }
-      ctx.fillStyle = t.colors === 8 && t.sub === 2 ? RIVER_COLOR : TILE_COLOR[TILE_KEYS[t.colors]] ?? '#777';
-      ctx.fillRect(x - s, y - s, 2 * s, 2 * s);
-      ctx.globalCompositeOperation = 'source-over';
+      const color = t.colors === 8 && t.sub === 2 ? RIVER_COLOR : TILE_COLOR[TILE_KEYS[t.colors]] ?? '#777';
+      if (tex) paintArt(tex, color, x, y, s);
+      else { ctx.fillStyle = color; ctx.fillRect(x - s, y - s, 2 * s, 2 * s); }
     }
     ctx.restore();
     hexPath(x, y, s * 0.97);
     ctx.lineWidth = 1; ctx.strokeStyle = '#0009'; ctx.stroke();
     if (t.kind === 2) {
-      ctx.lineWidth = 3; ctx.strokeStyle = PCOL[t.owner]; ctx.stroke();
+      strokeOwner(t.owner, 3);
       cityBadges.push([x, y, t.owner]);
     }
     if (t.source) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1;
@@ -1231,7 +1244,7 @@ function draw() {
     ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const bw = Math.max(fs * 1.5, ctx.measureText(hp).width + fs * 0.5), bh = fs * 2.5;
     const bx = x + dir * (s * Math.sqrt(3) / 2 + bw / 2 + s * 0.06);
-    ctx.fillStyle = '#000d'; ctx.beginPath(); ctx.roundRect(bx - bw / 2, y - bh / 2, bw, bh, fs * 0.35); ctx.fill();
+    ctx.fillStyle = isDark(PCOL[p]) ? PALE : '#000d'; ctx.beginPath(); ctx.roundRect(bx - bw / 2, y - bh / 2, bw, bh, fs * 0.35); ctx.fill();
     ctx.lineWidth = 1.5; ctx.strokeStyle = PCOL[p]; ctx.stroke();
     ctx.fillStyle = PCOL[p]; ctx.fillText('♜', bx, y - fs * 0.55); ctx.fillText(hp, bx, y + fs * 0.6);
   }
@@ -1295,8 +1308,7 @@ function drawToken(x, y, r, it, hl, ready) {
   if (src) { const im = img(src); if (im.complete && im.naturalWidth) { ctx.save(); ctx.clip(); ctx.drawImage(im, x - r, y - r * 1.15, 2 * r, 2 * r * im.naturalHeight / im.naturalWidth); ctx.restore(); } }
   else { ctx.fillStyle = '#8fd'; ctx.font = `${r}px serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('✦', x, y); }
   ctx.globalAlpha = 1;
-  ctx.lineWidth = it.leader !== undefined ? 4 : 3; ctx.strokeStyle = PCOL[owner];
-  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI); strokeOwner(owner, it.leader !== undefined ? 4 : 3);
   if (hl.has(it.key)) { ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45c'; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 2 * Math.PI); ctx.stroke(); }
   if (mode?.selected === it.key) { ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, r + 4, 0, 2 * Math.PI); ctx.stroke(); }
   readyRing(() => { ctx.beginPath(); ctx.arc(x, y, r + 5, 0, 2 * Math.PI); }, ready.has(it.key));
@@ -1340,9 +1352,10 @@ function drawStandee(x, y, r, it, hl, sp, ready) {
   ctx.save();
   // base
   ctx.beginPath(); ctx.ellipse(x, footY, bw, bh, 0, 0, 2 * Math.PI);
-  ctx.fillStyle = PCOL[owner] + '66'; ctx.fill();
-  const ring = mode?.selected === it.key ? '#fff' : hl.has(it.key) ? '#ffd45c' : PCOL[owner];
-  ctx.lineWidth = ring === PCOL[owner] ? (leader ? 3 : 2) : 4; ctx.strokeStyle = ring; ctx.stroke();
+  ctx.fillStyle = PCOL[owner] + (isDark(PCOL[owner]) ? 'cc' : '66'); ctx.fill();
+  const ring = mode?.selected === it.key ? '#fff' : hl.has(it.key) ? '#ffd45c' : null;
+  if (ring) { ctx.lineWidth = 4; ctx.strokeStyle = ring; ctx.stroke(); }
+  else strokeOwner(owner, leader ? 3 : 2);
   readyRing(() => { ctx.beginPath(); ctx.ellipse(x, footY, bw + 5, bh + 4, 0, 0, 2 * Math.PI); }, ready.has(it.key));
   // figure
   ctx.globalAlpha = dim ? 0.55 : 1;
@@ -1357,7 +1370,7 @@ function drawStandee(x, y, r, it, hl, sp, ready) {
   const fs = Math.max(10, s * 0.2);
   ctx.font = `bold ${fs}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const tw = ctx.measureText(label).width + 6, ly = footY + bh + fs * 0.3;
-  ctx.fillStyle = '#000c'; ctx.fillRect(x - tw / 2, ly - fs * 0.55, tw, fs * 1.1);
+  ctx.fillStyle = leader && isDark(PCOL[owner]) ? PALE : '#000c'; ctx.fillRect(x - tw / 2, ly - fs * 0.55, tw, fs * 1.1);
   ctx.fillStyle = leader ? PCOL[owner] : '#fff'; ctx.fillText(label, x, ly);
   if (badge) { ctx.font = `${fs * 0.85}px sans-serif`; ctx.fillText(badge, x, footY - h - fs * 0.2); }
   ctx.restore();
