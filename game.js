@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v58';
-import { makeAI } from './ai.js?v=v58';
-import { makeSFX, makeFX } from './fx.js?v=v58';
+import createHexduel from './hexduel.js?v=v59';
+import { makeAI } from './ai.js?v=v59';
+import { makeSFX, makeFX } from './fx.js?v=v59';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -15,7 +15,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
-const CAT = await (await fetch('catalog.json?v=v58')).json();
+const CAT = await (await fetch('catalog.json?v=v59')).json();
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, en: u.name.en, ru: u.name.ru, faction: CAT.core_factions.indexOf(u.faction),
@@ -193,8 +193,8 @@ const ENCHANT_UI = {
 // Unit actives (Command UnitAbility): how each picks its target.
 const UNIT_AB = {
   'nature.shapeshifter_she_bear': { label: u => u.form ? 'Обернуться человеком (1 G IM)' : 'Обернуться Медведицей (1 G IM, на Лесу)', pick: 'none' },
-  'nature.rusalka': { label: () => 'Зов Сирены (2 G IM + 1 AP, R2)', pick: 'target' },
-  'nature.wild_boar': { label: () => 'Таран (1 AP + 1 G PM, до 3 гексов по прямой)', pick: 'cell' },
+  'nature.rusalka': { label: () => 'Иди на голос (2 G IM + 1 AP, R2)', pick: 'target' },
+  'nature.wild_boar': { label: () => 'Натиск Тура (1 AP + 1 G PM, до 3 гексов по прямой)', pick: 'cell' },
   'light.exorcist': { label: () => 'Экзорцизм (тап + 1 W IM, R1)', pick: 'target' },
   'light.cleric': { label: () => 'Заступничество (тап, лечит союзника рядом на 3)', pick: 'target' },
   'light.hermit': { label: () => 'Рвение мученика (тап + 2 W IM, −3 HP, Благословение союзникам)', pick: 'none' },
@@ -386,8 +386,11 @@ function detailCard(ref, extra = '') {
   const html = `<h3>${nameOf(c)} <span class="mana">${costHtml(c)}</span></h3>${esc(head)}${extra}\n\n${esc(c.text)}`;
   for (const d of document.querySelectorAll('.detail')) d.innerHTML = html;
 }
-const TRIG = [[1, 'Железные Корни'], [2, 'Божественный щит'], [4, 'Эгида Рассвета'], [8, 'Божественное вмешательство'], [16, 'Пепел Феникса'], [32, 'Сосуд праха'], [64, 'Могильная привязь'], [128, 'Дубовая кора'], [256, 'Симбиоз'],
-  [512, 'Обет Мученика'], [1024, 'Оберег Стража'], [2048, 'Воздаяние']];
+// Trigger spells lying on a unit: bit in `triggers` (TriggerBit in game.hpp) -> card, named as in the catalog.
+const spellName = id => nameOf(CARDS.spells.find(s => s.id === id));
+const TRIG = [[1, 'nature.roots_of_iron'], [2, 'light.divine_shield'], [4, 'light.aegis_of_dawn'], [8, 'light.divine_intervention'],
+  [16, 'fire.phoenix_ash'], [32, 'death.vessel_of_ash'], [64, 'death.grave_tether'], [128, 'nature.barkskin'], [256, 'nature.symbiosis'],
+  [512, 'light.vow_of_martyrdom'], [1024, 'light.guardians_ward'], [2048, 'light.retribution']];
 const TRIG_ICON = { 1: '⛓', 2: '🛡', 4: '☀', 8: '✟' };
 function detailUnit(i) {
   const u = S.units[i];
@@ -402,16 +405,16 @@ function detailUnit(i) {
   if (u.death_mark) st.push('Метка Смерти');
   if (u.spell_shield) st.push('Щит заклинаний');
   if (u.blessing) st.push(`Благословение ${u.blessing}`);
-  for (const [b, n] of TRIG) if (u.triggers & b) st.push(n);
+  for (const [b, id] of TRIG) if (u.triggers & b) st.push(spellName(id));
   if (u.first_strike) st.push('Первый удар');
   if (u.ignore_def) st.push('игнорирует DEF');
   if (u.root) st.push('Корни');
   if (u.stun) st.push('Оглушён');
   if (u.charm) st.push(`Очарован Гулем (${u.charm})`);
   if (u.sentence) st.push('Смертный приговор: погибнет в конце хода');
-  if (u.grove === 1) st.push('Недремлющая Чаща: атакует без тапа');
-  if (u.fury) st.push('Первобытная ярость: Таран бесплатно, 6 урона');
-  if (u.scent) st.push('Запах Жертвы: Природа +2 к движению к нему');
+  if (u.grove === 1) st.push(`${spellName('nature.unsleeping_grove')}: атакует без тапа`);
+  if (u.fury) st.push(`${spellName('nature.primal_fury')}: Натиск Тура бесплатно, 6 урона`);
+  if (u.scent) st.push(`${spellName('nature.predators_scent')}: Wildgrown +2 к движению к нему`);
   if (u.sick) st.push('призван в этот ход');
   if (u.tapped) st.push('атаковал');
   if (u.moved) st.push('ходил');
@@ -857,7 +860,7 @@ function actable() {
 
 // ---- Leader actions (panel buttons) ----
 // Icon and one-word caption per Leader action (by the start of its label); the full label is the tooltip / detail text.
-const ACT_ICON = [['Добыть', '⛏', 'Добыть'], ['Ритуал', '🔮', 'Ритуал'], ['Алхимия:', '⚗️', 'Алхимия'], ['Открыть', '🔓', 'Откр. PM'], ['Переместить', '👣', 'Шаг'], ['Древоходец', '🌳', 'Древоход'], ['Разрастание', '🌱', 'Рост'], ['Благословение', '✚', 'Благосл.'], ['Освящение', '☀️', 'Освящ.'], ['Опаление', '🔥', 'Опаление'], ['Поднять', '🧟', 'Поднять'], ['Кровопускание', '🩸', 'Кровь'], ['Осквернение', '☠️', 'Скверна'], ['Казнь:', '🪓', 'Казнь'], ['Зов Кургана', '⚱️', 'Курган']];
+const ACT_ICON = [['Добыть', '⛏', 'Добыть'], ['Ритуал', '🔮', 'Ритуал'], ['Алхимия:', '⚗️', 'Алхимия'], ['Открыть', '🔓', 'Откр. PM'], ['Переместить', '👣', 'Шаг'], ['Хождение Чащей', '🌳', 'Чаща'], ['Разрастание', '🌱', 'Рост'], ['Благословение', '✚', 'Благосл.'], ['Освящение', '☀️', 'Освящ.'], ['Опаление', '🔥', 'Опаление'], ['Поднять', '🧟', 'Поднять'], ['Кровопускание', '🩸', 'Кровь'], ['Осквернение', '☠️', 'Скверна'], ['Казнь:', '🪓', 'Казнь'], ['Зов Кургана', '⚱️', 'Курган']];
 const actIcon = label => ACT_ICON.find(([k]) => label.startsWith(k)) ?? [null, '•', label.split(' ')[0]];
 function leaderActions(p) {
   const pl = S.players[p];
@@ -884,7 +887,7 @@ function leaderActions(p) {
   const abCells = (a, b = 0) => cellsFor(c => ab(a, { cell: c, b }));
   if (pl.faction === F.Nature) {
     const tw = abCells(AB.Treewalker);
-    acts.push(['Древоходец (1 AP): телепорт на Лес в R3', tw.size > 0, () => setMode({ prompt: 'Древоходец: выберите Лес', cands: tw })]);
+    acts.push(['Хождение Чащей (1 AP): телепорт на Лес в R3', tw.size > 0, () => setMode({ prompt: 'Хождение Чащей: выберите Лес', cands: tw })]);
     const og = b => setMode({ prompt: `Разрастание: гекс в R2 → ${b ? 'Река/Озеро' : 'Лес'} (3 G IM, по цепи от города 2 G IM)`,
       cands: abCells(AB.Overgrowth, b), opts: [['Лес', () => og(0), b === 0], ['Река/Озеро', () => og(1), b === 1]] });
     acts.push(['Разрастание (1 AP, 3 или 2 G IM)', abCells(AB.Overgrowth, 0).size > 0 || abCells(AB.Overgrowth, 1).size > 0, () => og(0)]);
@@ -1263,7 +1266,7 @@ const spriteOf = it => {
   const u = S.units[it.unit];
   if (u.elemental) return ELEMENTAL.sprite;
   const sp = unitCard(u.card.index).sprites;
-  return sp?.[u.form ? 1 : 0] ?? sp?.[0];   // Medveditsa has a figure per form: woman in a bear pelt / the bear itself
+  return sp?.[u.form ? 1 : 0] ?? sp?.[0];   // the She-bear has a figure per form: woman in a bear pelt / the bear itself
 };
 // A piece that can still act now: a dashed gold ring (solid gold = a target to pick, white = selected).
 function readyRing(path, on) {
@@ -1389,9 +1392,9 @@ function logEvents(evs, before) {
     case 18: line = b === 5 ? `${unitN(S, a)}: дебафф снят` : b === 11 ? `${unitN(S, a)} под Чудом веры`
       : b === 12 ? `${unitN(S, a)} очарован (3 хода)` : b === 13 ? `${unitN(S, a)}: чары спали`
       : b === 14 ? `${unitN(S, a)} восстаёт из пепла` : b === 15 ? `${LEADER[p]}: сработал Огненный барьер`
-      : b === 16 ? `${unitN(S, a)}: Могильная привязь возвращает урон` : b === 17 ? `${unitN(S, a)}: приговор исполнен`
-      : b === 18 ? `${unitN(S, a)} приговорён` : b === 19 ? `${unitN(S, a)}: Дубовая кора поглотила урон`
-      : b === 20 ? `${unitN(S, a)}: Симбиоз делит урон` : b === 21 ? `${unitN(S, a)}: Воздаяние` : null; break;
+      : b === 16 ? `${unitN(S, a)}: ${spellName('death.grave_tether')} возвращает урон` : b === 17 ? `${unitN(S, a)}: приговор исполнен`
+      : b === 18 ? `${unitN(S, a)} приговорён` : b === 19 ? `${unitN(S, a)}: ${spellName('nature.barkskin')} поглощает урон`
+      : b === 20 ? `${unitN(S, a)}: ${spellName('nature.symbiosis')} — урон пополам` : b === 21 ? `${unitN(S, a)}: ${spellName('light.retribution')}` : null; break;
     case 21: line = a === 0xff ? `${PNAME[p]}: действие сорвалось (цель больше недоступна)` : `Щит заклинаний поглотил заклинание`; break;
     case 23: line = `⚡ ${PNAME[p]} может ответить`; cls = 'chain'; break;
     case 24: line = a === 1 ? `${PNAME[p]}: ответ — ${unitN(S, b)}` : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
