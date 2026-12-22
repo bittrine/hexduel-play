@@ -294,7 +294,7 @@ export function makeFX({ posOf, size, redraw, sfx }) {
       const [type, p, a, b, v] = e;
       switch (type) {
       case 0: snd('gong'); break;                                             // turn start
-      case 3: text({ leader: p, cell: before.players[p].leader_cell }, '+PM', ['#c9b6ff', '#fff6d0', '#ff8a5c', '#8fe07a'][a] ?? '#fff', 0, 0.8); snd('coin'); break;
+      case 3: text({ leader: p, cell: before.players[p].leader_cell }, '+PM', ['#e9e5ef', '#fff9c9', '#ff1f1f', '#1fcb3a'][a] ?? '#fff', 0, 0.8); snd('coin'); break;
       case 5: if (!cast) { burst({ unit: a, cell: b }, 0, '#7fe0ff', { cols: ['#fff', '#7fe0ff'], rad: 0.7 }); snd('summon'); } break;
       case 6: case 4: snd('steps'); break;
       case 7: {                                                               // attack
