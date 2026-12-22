@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v49';
-import { makeAI } from './ai.js?v=v49';
-import { makeSFX, makeFX } from './fx.js?v=v49';
+import createHexduel from './hexduel.js?v=v50';
+import { makeAI } from './ai.js?v=v50';
+import { makeSFX, makeFX } from './fx.js?v=v50';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v49')).json();
+const CARDS = await (await fetch('cards.json?v=v50')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -334,14 +334,10 @@ const cardOf = ref => ref.kind === 1 ? unitCard(ref.index) : spellCard(ref.index
 const nameOf = c => c.ru || c.en || c.id;
 const unitName = u => u.elemental ? 'Элементаль маны' : nameOf(unitCard(u.card.index));
 const ELEMENTAL_ART = 'art/neutral/mana_elemental.webp';
-// Neutral spells with art in assets/cards/neutral (Dispel has none yet).
-const NEUTRAL_ART = new Set(['mana_conversion', 'mana_surge', 'crystallize', 'emergency_provisions', 'scry',
-  'salvage', 'arcane_focus', 'spell_shield']);
+// Card art: art/<faction>/<slug>.webp; cards.json marks the cards that have it (see gen_cardinfo.py).
 const art = c => {
-  if (c.id === 'neutral.summon_elemental') return ELEMENTAL_ART;
-  const [f, s] = c.id.split('.');
-  if (f === 'neutral') return NEUTRAL_ART.has(s) ? `art/neutral/${s}.webp` : null;
-  return c.slot && ['fire', 'death', 'nature', 'light'].includes(f) ? `art/${f}/${s}.webp` : null;   // unit art only
+  if (c.id === 'neutral.summon_elemental') return ELEMENTAL_ART;   // same picture as its token
+  return c.art ? `art/${c.id.replace('.', '/')}.webp` : null;
 };
 const leaderArt = p => `art/${FLEADER_ART[FAC[p]]}.webp`;
 function pips(cost, cls = '') {
