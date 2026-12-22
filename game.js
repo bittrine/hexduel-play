@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v53';
-import { makeAI } from './ai.js?v=v53';
-import { makeSFX, makeFX } from './fx.js?v=v53';
+import createHexduel from './hexduel.js?v=v55';
+import { makeAI } from './ai.js?v=v55';
+import { makeSFX, makeFX } from './fx.js?v=v55';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -13,7 +13,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 };
 
 const M = await createHexduel();
-const CARDS = await (await fetch('cards.json?v=v53')).json();
+const CARDS = await (await fetch('cards.json?v=v55')).json();
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
 
 // ---- core enums (core/include/hexduel/game.hpp) ----
@@ -884,7 +884,7 @@ function leaderActions(p) {
   const can = c => tryCmd(c) === 0;
   const tile = S.board[pl.leader_cell];
   const tileCols = COLORS.map((_, i) => i).filter(i => tile && tile.colors >> i & 1);
-  acts.push(['Добыть (1 AP): +1 PM цвета гекса', can({ type: T.Mine, a: NONE }), () => {
+  acts.push(['Добыть (2 AP): +1 PM цвета гекса', can({ type: T.Mine, a: NONE }), () => {
     if (tileCols.length > 1)
       setMode({ prompt: 'Добыть: какой цвет', cands: new Map(), opts: tileCols.map(i => [COLOR_RU[i], () => doCmd({ type: T.Mine, a: i })]) });
     else doCmd({ type: T.Mine, a: NONE });
@@ -904,17 +904,17 @@ function leaderActions(p) {
   if (pl.faction === F.Nature) {
     const tw = abCells(AB.Treewalker);
     acts.push(['Древоходец (1 AP): телепорт на Лес в R3', tw.size > 0, () => setMode({ prompt: 'Древоходец: выберите Лес', cands: tw })]);
-    const og = b => setMode({ prompt: `Разрастание: гекс в R2 → ${b ? 'Река/Озеро' : 'Лес'} (3 G IM, по цепи от города 1 G IM)`,
+    const og = b => setMode({ prompt: `Разрастание: гекс в R2 → ${b ? 'Река/Озеро' : 'Лес'} (3 G IM, по цепи от города 2 G IM)`,
       cands: abCells(AB.Overgrowth, b), opts: [['Лес', () => og(0), b === 0], ['Река/Озеро', () => og(1), b === 1]] });
-    acts.push(['Разрастание (1 AP, 3 или 1 G IM)', abCells(AB.Overgrowth, 0).size > 0 || abCells(AB.Overgrowth, 1).size > 0, () => og(0)]);
+    acts.push(['Разрастание (1 AP, 3 или 2 G IM)', abCells(AB.Overgrowth, 0).size > 0 || abCells(AB.Overgrowth, 1).size > 0, () => og(0)]);
   } else if (pl.faction === F.Light) {
     const bl = targetsFor((t, id) => t === TG.Unit ? ab(AB.Bless, { target: t, tid: id }) : null);
     acts.push(['Благословение (1 AP, 1 W IM): 2 фишки союзнику в R2', bl.size > 0, () => setMode({ prompt: 'Благословение: выберите союзника', cands: bl })]);
     const cg = abCells(AB.Consecrate);
-    acts.push(['Освящение (1 AP, 3 W IM): соседний гекс → Святая земля', cg.size > 0, () => setMode({ prompt: 'Освящение: выберите гекс', cands: cg })]);
+    acts.push(['Освящение (1 AP, 5 W IM): соседний гекс → Святая земля', cg.size > 0, () => setMode({ prompt: 'Освящение: выберите гекс', cands: cg })]);
   } else if (pl.faction === F.Fire) {
     const cands = abCells(AB.Scorch);
-    acts.push(['Опаление (1 AP, 2 R IM): гекс в R2 → красный, 3 урона', cands.size > 0, () =>
+    acts.push(['Опаление (1 AP, 4 R IM): гекс в R2 → красный, 3 урона', cands.size > 0, () =>
       setMode({ prompt: 'Опаление: выберите гекс', cands })]);
   } else {
     const rd = b => setMode({ prompt: 'Поднять мертвеца: гекс рядом с Личом', cands: abCells(AB.RaiseDead, b),
@@ -922,7 +922,7 @@ function leaderActions(p) {
     acts.push(['Поднять мертвеца (1 AP)', abCells(AB.RaiseDead, 0).size > 0 || abCells(AB.RaiseDead, 1).size > 0, () => rd(0)]);
     acts.push(['Кровопускание (1 AP): 2 HP → 2 Крови', can(ab(AB.Bloodletting)), () => doCmd(ab(AB.Bloodletting))]);
     const ds = abCells(AB.Desecrate);
-    acts.push(['Осквернение (1 AP, 4 B IM): соседний гекс → чёрный', ds.size > 0, () =>
+    acts.push(['Осквернение (1 AP, 6 B IM): соседний гекс → чёрный', ds.size > 0, () =>
       setMode({ prompt: 'Осквернение: выберите гекс', cands: ds })]);
     acts.push(['Казнь: кликните Жнеца на поле', false, null]);
     const bc = (b, x) => ab(AB.BarrowCall, { b, extra: [x[0] ?? NONE, x[1] ?? NONE, NONE, NONE] });
@@ -1507,11 +1507,13 @@ function deckBuilder(p, faction, drafted, done, title = '') {
   let u = DEFAULT_UNITS, s = DEFAULT_SPELLS, k = drafted;
   const size = () => M._hd_deck_size(faction, u >>> 0, s >>> 0, k >>> 0, drafted >>> 0);
   const nbits = x => { let c = 0; for (; x; x &= x - 1) c++; return c; };
+  // Shown along the tempo curve (tools/spell_order.py); the mask bits keep the pool's own order.
+  const byOrder = (a, b) => CARDS.spells[a[0].index].order - CARDS.spells[b[0].index].order;
   const render = () => {
     $('deck-who').innerHTML = `<b class="p${p}">Игрок ${p + 1}</b> — ${FNAME[faction]}${title}`;
     const body = $('deck-body'); body.innerHTML = '';
-    const group = (label, cards) => {
-      const h = document.createElement('h4'); h.innerHTML = label; body.appendChild(h);
+    const group = (label, cards, tag = 'h4') => {
+      const h = document.createElement(tag); h.innerHTML = label; body.appendChild(h);
       const w = document.createElement('div'); w.className = 'cards small'; body.appendChild(w);
       for (const [ref, isIn, toggle] of cards) {
         const el = cardEl(ref, { small: true });
@@ -1530,10 +1532,14 @@ function deckBuilder(p, faction, drafted, done, title = '') {
       group(`${SLOT_RU[slot]}: <b>${nbits(m)}/${n}</b>`, card.profiles.map((_, c) =>
         [{ kind: 1, index: idx, copy: c }, m >> c & 1, () => { u ^= 1 << (5 * i + c); }]));
     });
-    group(`Заклинания фракции: <b>${nbits(s)}/8</b>`, pool.map((sp, j) =>
-      [{ kind: 2, index: sp, copy: 0 }, s >> j & 1, () => { s ^= 1 << j; }]));
+    const spells = pool.map((sp, j) => [{ kind: 2, index: sp, copy: 0 }, s >> j & 1, () => { s ^= 1 << j; }]).sort(byOrder);
+    group(`Заклинания фракции: <b>${nbits(s)}/8</b>`, []);
+    CARDS.spell_tiers.forEach((t, i) => {
+      const cards = spells.filter(([ref]) => CARDS.spells[ref.index].tempo === i);
+      if (cards.length) group(`${t.name} <small>${t.mana}</small> · <b>${cards.filter(c => c[1]).length}</b>`, cards, 'h5');
+    });
     group(`Нейтральные из драфта: <b>${nbits(k & drafted)}/4</b>`, NEUTRALS.map((_, j) => j).filter(j => drafted >> j & 1).map(j =>
-      [spellRef(j), k >> j & 1, () => { k ^= 1 << j; }]));
+      [spellRef(j), k >> j & 1, () => { k ^= 1 << j; }]).sort(byOrder));
     const n = size();
     $('deck-status').innerHTML = n < 0 ? '<b class="bad">Превышен лимит</b>'
       : n === 30 ? 'Колода: <b>30/30</b> — готово' : `Колода: <b class="bad">${n}/30</b>`;
