@@ -30,7 +30,9 @@ b.p0, b.p1, span.p0, span.p1 { margin: 0 3px; }
 #deck { padding: 16px 24px; }
 #deck h1 small { font-size: 14px; font-weight: normal; margin-left: 8px; }
 #deck-body h4 { margin: 10px 0 4px; color: var(--dim); font-weight: normal; }
-#deck-body h4 b { color: var(--text); }
+#deck-body h4 b, #deck-body h5 b { color: var(--text); }
+#deck-body h5 { margin: 8px 0 4px; color: var(--text); font-size: 13px; font-weight: 600; }
+#deck-body h5 small { color: var(--dim); font-weight: normal; }
 #deck-body .card:not(.in) { opacity: .35; }
 #deck-body .card.in { outline: 2px solid var(--accent); }
 #deck-status b.bad { color: #e55; }

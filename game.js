@@ -1507,11 +1507,13 @@ function deckBuilder(p, faction, drafted, done, title = '') {
   let u = DEFAULT_UNITS, s = DEFAULT_SPELLS, k = drafted;
   const size = () => M._hd_deck_size(faction, u >>> 0, s >>> 0, k >>> 0, drafted >>> 0);
   const nbits = x => { let c = 0; for (; x; x &= x - 1) c++; return c; };
+  // Shown along the tempo curve (tools/spell_order.py); the mask bits keep the pool's own order.
+  const byOrder = (a, b) => CARDS.spells[a[0].index].order - CARDS.spells[b[0].index].order;
   const render = () => {
     $('deck-who').innerHTML = `<b class="p${p}">Игрок ${p + 1}</b> — ${FNAME[faction]}${title}`;
     const body = $('deck-body'); body.innerHTML = '';
-    const group = (label, cards) => {
-      const h = document.createElement('h4'); h.innerHTML = label; body.appendChild(h);
+    const group = (label, cards, tag = 'h4') => {
+      const h = document.createElement(tag); h.innerHTML = label; body.appendChild(h);
       const w = document.createElement('div'); w.className = 'cards small'; body.appendChild(w);
       for (const [ref, isIn, toggle] of cards) {
         const el = cardEl(ref, { small: true });
@@ -1530,10 +1532,14 @@ function deckBuilder(p, faction, drafted, done, title = '') {
       group(`${SLOT_RU[slot]}: <b>${nbits(m)}/${n}</b>`, card.profiles.map((_, c) =>
         [{ kind: 1, index: idx, copy: c }, m >> c & 1, () => { u ^= 1 << (5 * i + c); }]));
     });
-    group(`Заклинания фракции: <b>${nbits(s)}/8</b>`, pool.map((sp, j) =>
-      [{ kind: 2, index: sp, copy: 0 }, s >> j & 1, () => { s ^= 1 << j; }]));
+    const spells = pool.map((sp, j) => [{ kind: 2, index: sp, copy: 0 }, s >> j & 1, () => { s ^= 1 << j; }]).sort(byOrder);
+    group(`Заклинания фракции: <b>${nbits(s)}/8</b>`, []);
+    CARDS.spell_tiers.forEach((t, i) => {
+      const cards = spells.filter(([ref]) => CARDS.spells[ref.index].tempo === i);
+      if (cards.length) group(`${t.name} <small>${t.mana}</small> · <b>${cards.filter(c => c[1]).length}</b>`, cards, 'h5');
+    });
     group(`Нейтральные из драфта: <b>${nbits(k & drafted)}/4</b>`, NEUTRALS.map((_, j) => j).filter(j => drafted >> j & 1).map(j =>
-      [spellRef(j), k >> j & 1, () => { k ^= 1 << j; }]));
+      [spellRef(j), k >> j & 1, () => { k ^= 1 << j; }]).sort(byOrder));
     const n = size();
     $('deck-status').innerHTML = n < 0 ? '<b class="bad">Превышен лимит</b>'
       : n === 30 ? 'Колода: <b>30/30</b> — готово' : `Колода: <b class="bad">${n}/30</b>`;
