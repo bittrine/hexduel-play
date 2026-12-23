@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v59';
-import { makeAI } from './ai.js?v=v59';
-import { makeSFX, makeFX } from './fx.js?v=v59';
+import createHexduel from './hexduel.js?v=v60';
+import { makeAI } from './ai.js?v=v60';
+import { makeSFX, makeFX } from './fx.js?v=v60';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -15,7 +15,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
 const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
-const CAT = await (await fetch('catalog.json?v=v59')).json();
+const CAT = await (await fetch('catalog.json?v=v60')).json();
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, en: u.name.en, ru: u.name.ru, faction: CAT.core_factions.indexOf(u.faction),
@@ -91,11 +91,13 @@ const ERR = ['ок', 'игра окончена', 'не та фаза', 'нет 
              'неверная цель', 'не хватает Крови'];
 // Per player, filled from the game's factions (setFactions).
 const PNAME = ['Unquenched', 'Darkborn'];
+const CITY = ['', ''];     // the capital's name, or plain «Город» for a faction without one
+const cityName = p => `${CITY[p]} (${PNAME[p]})`;
 const LEADER = ['Пиромант', 'Лич'];
 let FAC = [F.Fire, F.Death];
 function setFactions(f) {
   FAC = [...f];
-  for (let p = 0; p < 2; p++) { PNAME[p] = FACT[f[p]].name_en; LEADER[p] = FACT[f[p]].leader.name; }
+  for (let p = 0; p < 2; p++) { PNAME[p] = FACT[f[p]].name_en; CITY[p] = FACT[f[p]].capital ?? 'Город'; LEADER[p] = FACT[f[p]].leader.name; }
   for (let p = 0; p < 2; p++) {
     PCOL[p] = FACT[f[p]][p === 1 && f[0] === f[1] ? 'color_mirror' : 'color'];   // in a mirror match player 2 takes the second shade
     const css = document.documentElement.style;
@@ -1015,7 +1017,7 @@ function pushPrompt() {
 // An open chain: what waits to resolve (last on top) and who may answer now.
 function linkText(l) {
   const u = i => S.units[i] ? unitName(S.units[i]) : '?';
-  const tgt = () => l.target === TG.Unit ? u(l.tid) : l.target === TG.Leader ? LEADER[l.tid] : l.target === TG.City ? `город (${PNAME[l.tid]})` : 'гекс';
+  const tgt = () => l.target === TG.Unit ? u(l.tid) : l.target === TG.Leader ? LEADER[l.tid] : l.target === TG.City ? cityName(l.tid) : 'гекс';
   switch (l.type) {
   case T.Attack: return `${u(l.unit)} атакует ${tgt()}`;
   case T.CastSpell: { const r = S.players[l.player].hand[l.a]; return `${LEADER[l.player]}: ${r ? nameOf(cardOf(r)) : 'заклинание'}`; }
@@ -1039,7 +1041,7 @@ function renderVictory() {
   if (victoryShown) return;
   victoryShown = true;
   const w = S.winner, l = w ^ 1;
-  const why = S.players[l].city_hp <= 0 ? `Город (${PNAME[l]}) разрушен`
+  const why = S.players[l].city_hp <= 0 ? `Столица разрушена: ${cityName(l)}`
     : `${LEADER[l]} (${PNAME[l]}) не вернулся за ${3} хода`;
   let title = 'ПОБЕДА!', sub = `<b class="p${w}">${PNAME[w]} — ${LEADER[w]}</b> побеждает. ${why}.`;
   if (net.on) title = w === net.me ? 'ПОБЕДА!' : 'ПОРАЖЕНИЕ';
@@ -1062,7 +1064,7 @@ function renderPanel(p) {
   const units = S.units.filter(u => u.alive && u.owner === p).length;
   let html = `<h2 class="p${p}">${PNAME[p]} — ${LEADER[p]}<small class="sum">${pl.leader_alive ? `❤ ${pl.leader_hp}` : '✝'} · ♜ ${pl.city_hp} · рука ${pl.hand.length}</small></h2>
     <div class="stat"><span>Лидер</span><b>${pl.leader_alive ? `❤ ${pl.leader_hp}/15` : `мёртв (осталось ходов: ${pl.backup_turns_left})`}</b></div>
-    <div class="stat"><span>Город</span><b>${pl.city_hp}/20</b></div>
+    <div class="stat"><span>Столица${FACT[pl.faction].capital ? ` · ${FACT[pl.faction].capital}` : ''}</span><b>${pl.city_hp}/20</b></div>
     <div class="stat"><span>AP</span><b>${act ? pl.ap : '–'}</b></div>
     ${pl.faction === F.Death ? `<div class="stat"><span>Кровь (всего)</span><b>${pl.blood_pool} (на Личе ${pl.lich_blood})</b></div>` : ''}
     ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}${pl.flame_barrier ? '<div>🔥 Огненный барьер на Пироманте</div>' : ''}${pl.charnel ? '<div>⚰ Костница (Кровь ≥ 3)</div>' : ''}${pl.eclipse ? '<div>🌑 Вечное затмение (Кровь ≥ 4)</div>' : ''}${pl.cheap_raise ? '<div>⚰ Поднять мёртвого: только AP</div>' : ''}${pl.sanctuary ? `<div>⛨ Святилище: +2 DEF союзникам в зоне (${pl.sanctuary})</div>` : ''}
@@ -1370,7 +1372,7 @@ function drawStandee(x, y, r, it, hl, sp, face, ready) {
 // ---- event log ----
 function logEvents(evs, before) {
   const unitN = (st, i) => { const u = st?.units[i] ?? S.units[i]; return u ? unitName(u) : '?'; };
-  const who = (p, a, st) => a === 0xfe ? LEADER[p] : a === 0xff ? `город (${PNAME[p]})` : unitN(st, a);
+  const who = (p, a, st) => a === 0xfe ? LEADER[p] : a === 0xff ? cityName(p) : unitN(st, a);
   for (const [t, p, a, b, v] of evs) {
     let line = null, cls = '';
     switch (t) {
@@ -1383,7 +1385,7 @@ function logEvents(evs, before) {
     case 9: line = `${unitN(S, a)} погибает`; break;
     case 10: line = v === 1 ? `${unitN(S, a)} оттеснён Натиском Сурта` : `${unitN(S, a)} отступает`; break;
     case 11: line = `${LEADER[p]} погибает!`; break;
-    case 12: line = `Город (${PNAME[p]}) разрушен!`; break;
+    case 12: line = `Столица разрушена: ${cityName(p)}!`; break;
     case 13: line = `ПОБЕДА: ${PNAME[p]}`; cls = 'turn'; break;
     case 14: line = `${PNAME[p]}: заклинание ${nameOf(spellCard(v))}`; break;
     case 16: line = `${who(p, a, S)} лечится на ${v}`; break;
@@ -1658,7 +1660,7 @@ function undo() {
 }
 
 const HELP = `Хотсит: оба игрока за одним экраном, руки открыты. Галочка «компьютер» на экране драфта отдаёт сторону ИИ (жадный: пробует все допустимые команды в ядре и берёт ту, после которой позиция оценивается лучше). Отмена против компьютера откатывает и его ходы до вашего последнего действия.
-Фракции (Unquenched — Огонь, Darkborn — Смерть, Wildgrown — Лес, Sunchosen — Свет) выбираются на экране драфта.
+Фракции (${PLAYABLE.map(f => `${FACT[f].name_en} — ${FACT[f].name_ru}`).join(', ')}) выбираются на экране драфта.
 По сети: «Играть по сети» на экране драфта создаёт комнату с выбранными фракциями; вы — игрок 1, соперник — игрок 2. Отправьте ему ссылку из зелёной полосы. Нейтральные раздаются случайно. В зелёной полосе видно, что сейчас делает соперник; состояние сверяется каждые 3 секунды. Перезагрузка страницы у любого из игроков продолжает ту же партию. Отмена хода по сети выключена.
 
 Поле: колесо мыши или кнопки +/−/⟲ внизу поля (клавиши +/−/0) — зум; перетаскивание приближенного поля — сдвиг.
