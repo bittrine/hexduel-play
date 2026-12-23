@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v59';
-import { makeAI } from './ai.js?v=v59';
-import { makeSFX, makeFX } from './fx.js?v=v59';
+import createHexduel from './hexduel.js?v=v60';
+import { makeAI } from './ai.js?v=v60';
+import { makeSFX, makeFX } from './fx.js?v=v60';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -12,15 +12,36 @@ if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prot
   this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath();
 };
 
+// ---- language ----
+// The choice is shared with the card viewer (same origin, same key). Switching reloads the page: a running game resumes.
+const LANG = localStorage.getItem('hexduel.lang') === 'en' ? 'en' : 'ru';
+const tr = (ru, en) => LANG === 'en' ? en : ru;
+document.documentElement.lang = LANG;
+if (LANG === 'en') {                       // index.html is written in Russian, the English sits in data-en / data-en-title
+  document.title = 'Hex Duel — prototype';
+  for (const el of document.querySelectorAll('[data-en]')) el.textContent = el.dataset.en;
+  for (const el of document.querySelectorAll('[data-en-title]')) el.title = el.dataset.enTitle;
+}
+for (const b of document.querySelectorAll('.lang')) {
+  b.textContent = tr('EN', 'RU');
+  b.title = tr('Switch to English', 'Переключить на русский');
+  b.onclick = () => {
+    localStorage.setItem('hexduel.lang', tr('en', 'ru'));
+    if (!document.getElementById('game').classList.contains('hidden')) sessionStorage.setItem('hexduel.resume', '1');
+    location.reload();
+  };
+}
+
 const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
-const CAT = await (await fetch('catalog.json?v=v59')).json();
+// Every text there is {en, ru}: it becomes the chosen language's string right here.
+const CAT = JSON.parse(await (await fetch('catalog.json?v=v60')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
-  units: CAT.units.map(u => ({ ...u, en: u.name.en, ru: u.name.ru, faction: CAT.core_factions.indexOf(u.faction),
+  units: CAT.units.map(u => ({ ...u, faction: CAT.core_factions.indexOf(u.faction),
     pop: u.population, im: u.cost.im, pm_lock: u.cost.pm_lock })),
-  spells: CAT.spells.map(s => ({ ...s, en: s.name.en, ru: s.name.ru, faction: CAT.core_factions.indexOf(s.faction),
+  spells: CAT.spells.map(s => ({ ...s, faction: CAT.core_factions.indexOf(s.faction),
     im: s.cost.im, pm: s.cost.pm, ap: s.cost.ap ?? 1, hp: s.cost.hp ?? 0, duration: s.duration_raw })),
 };
 const GEO = JSON.parse(M.UTF8ToString(M._hd_geometry()));
@@ -34,12 +55,12 @@ const AB = { Scorch: 0, RaiseDead: 1, Bloodletting: 2, Desecrate: 3, Execute: 4,
 // Factions (hexduel::Faction) with rules of their own in this file.
 const F = { Death: 0, Light: 1, Fire: 2, Nature: 3 };
 const PLAYABLE = CAT.playable.map(id => CAT.core_factions.indexOf(id));
-const facOption = f => `<option value="${f}">${FACT[f].name_en} (${FACT[f].name_ru}) — ${FACT[f].leader.name}</option>`;
+const facOption = f => `<option value="${f}">${FACT[f].name} — ${FACT[f].leader.name}</option>`;
 const TG = { Unit: 0, Leader: 1, City: 2, Ground: 3 };
 const PH = { Leader: 0, Movement: 1, Combat: 2, GameOver: 3 };
 const NONE = 255;
 const COLORS = ['B', 'W', 'R', 'G'];
-const COLOR_RU = ['Чёрная', 'Белая', 'Красная', 'Зелёная'];
+const COLOR_NAME = tr(['Чёрная', 'Белая', 'Красная', 'Зелёная'], ['Black', 'White', 'Red', 'Green']);
 for (const [c, m] of Object.entries(CAT.mana)) {   // mana pips (style.css)
   const css = document.documentElement.style;
   css.setProperty(`--${c}`, m.color); css.setProperty(`--im-${c}`, `url(${m.im})`); css.setProperty(`--pm-${c}`, `url(${m.pm})`);
@@ -86,16 +107,20 @@ function paintArt(tex, color, x, y, s) {
   else fill('multiply', color);
   ctx.globalCompositeOperation = 'source-over';
 }
-const ERR = ['ок', 'игра окончена', 'не та фаза', 'нет AP', 'неверный выбор', 'сюда нельзя', 'не хватает маны',
+const ERR = tr(['ок', 'игра окончена', 'не та фаза', 'нет AP', 'неверный выбор', 'сюда нельзя', 'не хватает маны',
              'лимит населения', 'юнит не готов', 'вне радиуса', 'Лидер мёртв', 'ещё не реализовано',
-             'неверная цель', 'не хватает Крови'];
+             'неверная цель', 'не хватает Крови'], ['ok', 'the game is over', 'wrong phase', 'no AP', 'invalid choice', 'not there', 'not enough mana',
+             'population limit', 'the unit is not ready', 'out of range', 'the Leader is dead', 'not implemented yet',
+             'invalid target', 'not enough Blood']);
 // Per player, filled from the game's factions (setFactions).
-const PNAME = ['Unquenched', 'Darkborn'];
-const LEADER = ['Пиромант', 'Лич'];
+const PNAME = ['', ''];
+const CITY = ['', ''];     // the capital's name
+const cityName = p => `${CITY[p]} (${PNAME[p]})`;
+const LEADER = ['', ''];
 let FAC = [F.Fire, F.Death];
 function setFactions(f) {
   FAC = [...f];
-  for (let p = 0; p < 2; p++) { PNAME[p] = FACT[f[p]].name_en; LEADER[p] = FACT[f[p]].leader.name; }
+  for (let p = 0; p < 2; p++) { PNAME[p] = FACT[f[p]].name; CITY[p] = FACT[f[p]].capital; LEADER[p] = FACT[f[p]].leader.name; }
   for (let p = 0; p < 2; p++) {
     PCOL[p] = FACT[f[p]][p === 1 && f[0] === f[1] ? 'color_mirror' : 'color'];   // in a mirror match player 2 takes the second shade
     const css = document.documentElement.style;
@@ -112,8 +137,8 @@ function strokeOwner(p, width) {
   ctx.lineWidth = width; ctx.strokeStyle = PCOL[p]; ctx.stroke();
 }
 const PCOL = ['#ff8a3d', '#a77bff'];
-const PHASE_RU = ['Лидер', 'Движение', 'Бой'];
-const SLOT_RU = { mage: 'Маг', dd1: 'T1 DD', tank1: 'T1 Танк', dd2: 'T2 DD', tank2: 'T2 Танк', beast: 'Зверь' };
+const PHASE_NAME = tr(['Лидер', 'Движение', 'Бой'], ['Leader', 'Movement', 'Combat']);
+const SLOT_NAME = tr({ mage: 'Маг', dd1: 'T1 DD', tank1: 'T1 Танк', dd2: 'T2 DD', tank2: 'T2 Танк', beast: 'Зверь' }, { mage: 'Mage', dd1: 'T1 DD', tank1: 'T1 Tank', dd2: 'T2 DD', tank2: 'T2 Tank', beast: 'Beast' });
 const NEUTRALS = ['neutral.summon_elemental', 'neutral.mana_conversion', 'neutral.mana_surge', 'neutral.crystallize',
   'neutral.emergency_provisions', 'neutral.scry', 'neutral.salvage', 'neutral.arcane_focus',
   'neutral.dispel', 'neutral.spell_shield'];
@@ -130,20 +155,20 @@ const SPELL_UI = {
   'fire.purging_flames': { pick: 'cell' }, 'fire.flame_barrier': { pick: 'none' },
   'fire.cremation': { pick: 'target' }, 'fire.blazing_speed': { pick: 'target' }, 'fire.friendly_fire': { pick: 'target' },
   'fire.phoenix_ash': { pick: 'target' },
-  'fire.wildfire': { pick: 'cell2', first: 'Лес в R2, откуда пойдёт пламя', second: 'гекс цепи, который станет Выжженной землёй' },
-  'fire.pyroclastic_surge': { pick: 'cell2', first: 'первый гекс линии (R4)', second: 'второй гекс: задаёт направление' },
+  'fire.wildfire': { pick: 'cell2', first: tr('Лес в R2, откуда пойдёт пламя', 'a Forest in R2 where the fire starts'), second: tr('гекс цепи, который станет Выжженной землёй', 'the hex of the chain that becomes Scorched Earth') },
+  'fire.pyroclastic_surge': { pick: 'cell2', first: tr('первый гекс линии (R4)', 'first hex of the line (R4)'), second: tr('второй гекс: задаёт направление', 'second hex: sets the direction') },
   'fire.stoke_the_embers': { pick: 'target' }, 'fire.combustion': { pick: 'target' },
   'fire.searing_ash': { pick: 'target' }, 'fire.cinder_barrage': { pick: 'cells', max: 4 },
-  'death.blood_sacrifice': { pick: 'target', opt: { label: 'Цвет IM за T2', choices: COLORS.map((c, i) => [COLOR_RU[i], i]) } },
+  'death.blood_sacrifice': { pick: 'target', opt: { label: tr('Цвет IM за T2', 'IM colour for a T2'), choices: COLORS.map((c, i) => [COLOR_NAME[i], i]) } },
   'death.dark_offering': { pick: 'none' }, 'death.crimson_shroud': { pick: 'none' },
-  'death.life_drain': { pick: 'target', opt: { label: 'Кровь', choices: [['обычно (3)', 0], ['+1 Кровь (4)', 1]] } },
+  'death.life_drain': { pick: 'target', opt: { label: tr('Кровь', 'Blood'), choices: [[tr('обычно (3)', 'normal (3)'), 0], [tr('+1 Кровь (4)', '+1 Blood (4)'), 1]] } },
   'death.crimson_tide': { pick: 'target' }, 'death.corpse_explosion': { pick: 'target' },
-  'death.unholy_reanimation': { pick: 'discard', then: 'cell', opt: { label: 'Оплата', choices: [['IM', 0], ['2 Крови', 1]] } },
+  'death.unholy_reanimation': { pick: 'discard', then: 'cell', opt: { label: tr('Оплата', 'Payment'), choices: [['IM', 0], [tr('2 Крови', '2 Blood'), 1]] } },
   'death.plague': { pick: 'target' },
   'death.charnel_ground': { pick: 'none' }, 'death.eclipse': { pick: 'none' },
-  'death.blood_ritual': { pick: 'pair', leader: true, first: 'кого принести в жертву', second: 'кому Кровь (юнит Смерти или Лич)' }, 'death.blood_harvest': { pick: 'harvest' },
-  'death.blood_transfusion': { pick: 'transfusion', opt: { label: 'Режим', choices: [['ХП Лич → Гаргулья', 0],
-    ['ХП Гаргулья → Лич', 3], ['ХП Лича в Кровь', 1], ['Кровь на юнита / на Лича, +3 ХП', 2]] } },
+  'death.blood_ritual': { pick: 'pair', leader: true, first: tr('кого принести в жертву', 'whom to sacrifice'), second: tr('кому Кровь (юнит Нави или Лич)', 'who gets the Blood (a Darkborn unit or the Lich)') }, 'death.blood_harvest': { pick: 'harvest' },
+  'death.blood_transfusion': { pick: 'transfusion', opt: { label: tr('Режим', 'Mode'), choices: [[tr('ХП Лич → Гаргулья', 'HP Lich → Gargoyle'), 0],
+    [tr('ХП Гаргулья → Лич', 'HP Gargoyle → Lich'), 3], [tr('ХП Лича в Кровь', 'HP of the Lich into Blood'), 1], [tr('Кровь на юнита / на Лича, +3 ХП', 'Blood onto a unit / the Lich, +3 HP'), 2]] } },
   'death.sanguine_severance': { pick: 'target' }, 'death.hemorrhage': { pick: 'targets', max: 4 },
   'death.essence_siphon': { pick: 'target' }, 'death.entropic_decay': { pick: 'target' },
   'death.vessel_of_ash': { pick: 'target' }, 'death.grave_tether': { pick: 'target' },
@@ -153,18 +178,18 @@ const SPELL_UI = {
   'neutral.crystallize': { pick: 'colour' },
   'neutral.emergency_provisions': { pick: 'none' }, 'neutral.scry': { pick: 'none' },
   'neutral.salvage': { pick: 'discard' }, 'neutral.arcane_focus': { pick: 'none' },
-  'neutral.dispel': { pick: 'target', opt: { label: 'Снять', choices: [['баффы', 0], ['дебаффы', 1]] } },
+  'neutral.dispel': { pick: 'target', opt: { label: tr('Снять', 'Remove'), choices: [[tr('баффы', 'buffs'), 0], [tr('дебаффы', 'debuffs'), 1]] } },
   'neutral.spell_shield': { pick: 'target' },
   'light.vow_of_martyrdom': { pick: 'target' }, 'light.guardians_ward': { pick: 'target' },
   'light.retribution': { pick: 'target' }, 'light.purifying_flame': { pick: 'target' },
   'light.pilgrims_path': { pick: 'target' }, 'light.sanctuary': { pick: 'cell' },
   'nature.roots_of_renewal': { pick: 'cell' }, 'nature.barkskin': { pick: 'target' },
-  'nature.living_bridge': { pick: 'cell2', first: 'первый гекс Леса/Реки (R3)', second: 'второй гекс: станет соседним' },
+  'nature.living_bridge': { pick: 'cell2', first: tr('первый гекс Леса/Реки (R3)', 'first Forest/River hex (R3)'), second: tr('второй гекс: станет соседним', 'second hex: becomes adjacent') },
   'nature.unsleeping_grove': { pick: 'target' },
-  'nature.bramble_wall': { pick: 'cell2', first: 'первый пустой гекс (R2)', second: 'соседний гекс' },
-  'nature.rushing_creek': { pick: 'cell2', first: 'первый гекс (R2)', second: 'соседний гекс' },
+  'nature.bramble_wall': { pick: 'cell2', first: tr('первый пустой гекс (R2)', 'first empty hex (R2)'), second: tr('соседний гекс', 'a hex next to it') },
+  'nature.rushing_creek': { pick: 'cell2', first: tr('первый гекс (R2)', 'first hex (R2)'), second: tr('соседний гекс', 'a hex next to it') },
   'nature.predators_scent': { pick: 'target' },
-  'nature.symbiosis': { pick: 'pair', first: 'первый союзник (R2)', second: 'второй союзник' },
+  'nature.symbiosis': { pick: 'pair', first: tr('первый союзник (R2)', 'first ally (R2)'), second: tr('второй союзник', 'second ally') },
   'nature.stampede_of_the_wilds': { pick: 'none' }, 'nature.deluge': { pick: 'cell' },
   'nature.primal_fury': { pick: 'target' }, 'nature.gaias_wrath': { pick: 'none' },
   'nature.snaring_roots': { pick: 'none' }, 'nature.natures_thorns': { pick: 'target' },
@@ -182,25 +207,25 @@ const SPELL_UI = {
 
 // Manual enchants on the table (Command Activate): any time, also in answer to the enemy (the chain).
 const ENCHANT_UI = {
-  'light.lay_on_hands': { pick: 'target', hint: 'союзник рядом со Святой, +5 HP' },
-  'light.absolution': { pick: 'target', hint: 'союзник рядом со Святой, снять дебафф' },
-  'light.miracle_of_faith': { pick: 'target', hint: 'союзник в R2 переживёт смертельный урон с 1 HP' },
-  'light.halo_of_purity': { pick: 'none', hint: 'союзники вокруг Святой: очищение и +3 HP' },
-  'light.litany_of_dawn': { pick: 'cell', hint: 'центр зоны R2 в радиусе 4: союзники +3 HP' },
-  'light.sacrificial_grace': { pick: 'target', hint: 'пожертвовать своего T1/T2: +2 Благословения союзникам рядом' },
+  'light.lay_on_hands': { pick: 'target', hint: tr('союзник рядом со Святой, +5 HP', 'an ally next to the Saint, +5 HP') },
+  'light.absolution': { pick: 'target', hint: tr('союзник рядом со Святой, снять дебафф', 'an ally next to the Saint, remove a debuff') },
+  'light.miracle_of_faith': { pick: 'target', hint: tr('союзник в R2 переживёт смертельный урон с 1 HP', 'an ally in R2 survives lethal damage with 1 HP') },
+  'light.halo_of_purity': { pick: 'none', hint: tr('союзники вокруг Святой: очищение и +3 HP', 'allies around the Saint: cleansing and +3 HP') },
+  'light.litany_of_dawn': { pick: 'cell', hint: tr('центр зоны R2 в радиусе 4: союзники +3 HP', 'centre of an R2 area within 4: allies +3 HP') },
+  'light.sacrificial_grace': { pick: 'target', hint: tr('пожертвовать своего T1/T2: +2 Благословения союзникам рядом', 'sacrifice your T1/T2: +2 Blessing to allies nearby') },
 };
 
 // Unit actives (Command UnitAbility): how each picks its target.
 const UNIT_AB = {
-  'nature.shapeshifter_she_bear': { label: u => u.form ? 'Обернуться человеком (1 G IM)' : 'Обернуться Медведицей (1 G IM, на Лесу)', pick: 'none' },
-  'nature.rusalka': { label: () => 'Иди на голос (2 G IM + 1 AP, R2)', pick: 'target' },
-  'nature.wild_boar': { label: () => 'Натиск Тура (1 AP + 1 G PM, до 3 гексов по прямой)', pick: 'cell' },
-  'light.exorcist': { label: () => 'Экзорцизм (тап + 1 W IM, R1)', pick: 'target' },
-  'light.cleric': { label: () => 'Заступничество (тап, лечит союзника рядом на 3)', pick: 'target' },
-  'light.hermit': { label: () => 'Рвение мученика (тап + 2 W IM, −3 HP, Благословение союзникам)', pick: 'none' },
-  'light.seraph': { label: () => 'Точный удар (тап + 1 AP + 1 W PM, 10 урона, R2)', pick: 'target' },
-  'death.ghoul': { label: () => 'Обольщение (тап, R2): Stun с 3 каунтерами', pick: 'target' },
-  'fire.dragonslayer': { label: () => 'Неотступная погоня (тап + движение + 2 R IM): догнать Нежить/Зверя/Великана в 3 гексах', pick: 'pursuit' },
+  'nature.shapeshifter_she_bear': { label: u => u.form ? tr('Обернуться человеком (1 G IM)', 'Turn human (1 G IM)') : tr('Обернуться Медведицей (1 G IM, на Лесу)', 'Turn into the Bear (1 G IM, on Forest)'), pick: 'none' },
+  'nature.rusalka': { label: () => tr('Иди на голос (2 G IM + 1 AP, R2)', 'Follow My Voice (2 G IM + 1 AP, R2)'), pick: 'target' },
+  'nature.wild_boar': { label: () => tr('Натиск Тура (1 AP + 1 G PM, до 3 гексов по прямой)', 'Horned Charge (1 AP + 1 G PM, up to 3 hexes in a line)'), pick: 'cell' },
+  'light.exorcist': { label: () => tr('Экзорцизм (тап + 1 W IM, R1)', 'Exorcism (tap + 1 W IM, R1)'), pick: 'target' },
+  'light.cleric': { label: () => tr('Заступничество (тап, лечит союзника рядом на 3)', 'Intercession (tap, heals an adjacent ally for 3)'), pick: 'target' },
+  'light.hermit': { label: () => tr('Рвение мученика (тап + 2 W IM, −3 HP, Благословение союзникам)', "Martyr's Zeal (tap + 2 W IM, −3 HP, Blessing to allies)"), pick: 'none' },
+  'light.seraph': { label: () => tr('Точный удар (тап + 1 AP + 1 W PM, 10 урона, R2)', 'Precision Strike (tap + 1 AP + 1 W PM, 10 damage, R2)'), pick: 'target' },
+  'death.ghoul': { label: () => tr('Обольщение (тап, R2): Stun с 3 каунтерами', 'Seduction (tap, R2): Stun with 3 counters'), pick: 'target' },
+  'fire.dragonslayer': { label: () => tr('Неотступная погоня (тап + движение + 2 R IM): догнать Нежить/Зверя/Великана в 3 гексах', 'Relentless Pursuit (tap + movement + 2 R IM): catch an Undead/Beast/Giant 3 hexes away'), pick: 'pursuit' },
 };
 
 // ---- core calls ----
@@ -245,9 +270,9 @@ function payPicker(c, gc) {
     pay[best]++; left--;
   }
   const name = nameOf(cardOf(S.players[S.active].hand[c.a]));
-  openModal(`${name}: чем оплатить ${gc.n} любой маны`, body => {
+  openModal(tr(`${name}: чем оплатить ${gc.n} любой маны`, `${name}: how to pay ${gc.n} mana of any colour`), body => {
     const rows = document.createElement('div'); rows.className = 'payrows';
-    const ok = Object.assign(document.createElement('button'), { textContent: 'Оплатить' });
+    const ok = Object.assign(document.createElement('button'), { textContent: tr('Оплатить', 'Pay') });
     const render = () => {
       const sum = pay.reduce((a, b) => a + b, 0);
       rows.innerHTML = '';
@@ -264,7 +289,7 @@ function payPicker(c, gc) {
         rows.append(r);
       });
       ok.disabled = sum !== gc.n;
-      ok.textContent = sum === gc.n ? 'Оплатить' : `Оплатить (${sum}/${gc.n})`;
+      ok.textContent = sum === gc.n ? tr('Оплатить', 'Pay') : tr(`Оплатить (${sum}/${gc.n})`, `Pay (${sum}/${gc.n})`);
     };
     ok.onclick = () => { closeModal(); doCmd({ ...c, pay: [...pay] }); };
     render();
@@ -274,13 +299,13 @@ function payPicker(c, gc) {
 
 // opt.ai: issued by the computer player (no pay picker, allowed on its turn).
 function doCmd(c, opt = {}) {
-  if (net.on && S.active !== net.me) { toast('Сейчас ход соперника'); return false; }
-  if (!opt.ai && aiTurn()) { toast('Сейчас ходит компьютер'); return false; }
+  if (net.on && S.active !== net.me) { toast(tr('Сейчас ход соперника', "It is the opponent's turn")); return false; }
+  if (!opt.ai && aiTurn()) { toast(tr('Сейчас ходит компьютер', "It is the computer's turn")); return false; }
   const gc = !opt.ai && genericChoice(c);
   if (gc) { payPicker(c, gc); return true; }
   if (opt.ai) c = { ...c, ai: true };
   const e = M._hd_apply(...cmdArgs(c));
-  if (e !== 0) { toast('Нельзя: ' + ERR[e]); return false; }
+  if (e !== 0) { toast(tr('Нельзя: ', 'Not possible: ') + ERR[e]); return false; }
   save.log.push(c); persist();
   const before = S;
   refresh();
@@ -338,8 +363,8 @@ const strip = () => PHONE.matches && !LAND.matches;
 const unitCard = i => CARDS.units[i];
 const spellCard = i => CARDS.spells[i];
 const cardOf = ref => ref.kind === 1 ? unitCard(ref.index) : spellCard(ref.index);
-const nameOf = c => c.ru || c.en || c.id;
-const unitName = u => u.elemental ? ELEMENTAL.name_ru : nameOf(unitCard(u.card.index));
+const nameOf = c => c.name;
+const unitName = u => u.elemental ? ELEMENTAL.name : nameOf(unitCard(u.card.index));
 const ELEMENTAL = CAT.tokens.mana_elemental;
 const leaderCard = p => CARDS.units.find(u => u.id === FACT[FAC[p]].leader.id);
 function pips(cost, cls = '') {
@@ -359,9 +384,9 @@ function cardEl(ref, { small = false, off = false } = {}) {
   let sub;
   if (ref.kind === 1) {
     const p = c.profiles[ref.copy]?.[0] ?? c.profiles[0][0];
-    sub = `${SLOT_RU[c.slot]} · ❤${p.hp} ⚔${p.atk} ➜${p.speed} 🛡${p.def} ◎${p.range < 0 ? '–' : p.range}`;
+    sub = `${SLOT_NAME[c.slot]} · ❤${p.hp} ⚔${p.atk} ➜${p.speed} 🛡${p.def} ◎${p.range < 0 ? '–' : p.range}`;
   } else {
-    sub = `Заклинание${c.range != null && c.range !== 'none' ? ' · R' + c.range : ''}${c.ap === 0 ? ' · 0 AP' : ''}`;
+    sub = `${tr('Заклинание', 'Spell')}${c.range != null && c.range !== 'none' ? ' · R' + c.range : ''}${c.ap === 0 ? ' · 0 AP' : ''}`;
   }
   const icon = (FACT[c.faction] ?? CAT.factions.find(f => f.id === 'neutral')).icon;
   el.innerHTML = `<div class="art ${a ? '' : 'spell'}" ${a ? `style="background-image:url(${a})"` : ''}>${a ? '' : icon}
@@ -378,10 +403,10 @@ function detailCard(ref, extra = '') {
   let head = '';
   if (ref.kind === 1) {
     const ps = c.profiles[ref.copy] ?? c.profiles[0];
-    head = `${SLOT_RU[c.slot]} · население ${c.pop}${c.tags.length ? ' · ' + c.tags.join(', ') : ''}\n` +
+    head = `${SLOT_NAME[c.slot]} · ${tr('население', 'population')} ${c.pop}${c.tags.length ? ' · ' + c.tags.join(', ') : ''}\n` +
       ps.map(p => `${p.label ? p.label + ': ' : ''}❤${p.hp} ⚔${p.atk} ➜${p.speed} 🛡${p.def} ◎${p.range < 0 ? '–' : p.range}`).join('\n');
   } else {
-    head = `${c.duration || ''}${c.range != null ? ' · радиус ' + c.range : ''}${c.ap === 0 ? ' · 0 AP' : ''}`;
+    head = `${c.duration || ''}${c.range != null ? tr(' · радиус ', ' · range ') + c.range : ''}${c.ap === 0 ? ' · 0 AP' : ''}`;
   }
   const html = `<h3>${nameOf(c)} <span class="mana">${costHtml(c)}</span></h3>${esc(head)}${extra}\n\n${esc(c.text)}`;
   for (const d of document.querySelectorAll('.detail')) d.innerHTML = html;
@@ -395,30 +420,30 @@ const TRIG_ICON = { 1: '⛓', 2: '🛡', 4: '☀', 8: '✟' };
 function detailUnit(i) {
   const u = S.units[i];
   if (u.elemental) {
-    $('detail').innerHTML = `<h3>${ELEMENTAL.name_ru}</h3>❤${u.hp}/${u.max_hp} ⚔${u.atk} ➜${u.speed} 🛡${u.def} ◎${u.range}\nСчётчики: ${u.counters}`;
+    $('detail').innerHTML = `<h3>${ELEMENTAL.name}</h3>❤${u.hp}/${u.max_hp} ⚔${u.atk} ➜${u.speed} 🛡${u.def} ◎${u.range}\n${tr('Счётчики', 'Counters')}: ${u.counters}`;
     return;
   }
   const st = [];
-  if (u.fire) st.push(`Огонь ${u.fire}`);
-  if (u.blood) st.push(`Кровь ${u.blood}`);
+  if (u.fire) st.push(tr(`Огонь ${u.fire}`, `Fire ${u.fire}`));
+  if (u.blood) st.push(tr(`Кровь ${u.blood}`, `Blood ${u.blood}`));
   if (u.atk_bonus) st.push(`+${u.atk_bonus} ATK`);
-  if (u.death_mark) st.push('Метка Смерти');
-  if (u.spell_shield) st.push('Щит заклинаний');
-  if (u.blessing) st.push(`Благословение ${u.blessing}`);
+  if (u.death_mark) st.push(tr('Метка Смерти', 'Mark of Death'));
+  if (u.spell_shield) st.push(tr('Щит заклинаний', 'Spell Shield'));
+  if (u.blessing) st.push(tr(`Благословение ${u.blessing}`, `Blessing ${u.blessing}`));
   for (const [b, id] of TRIG) if (u.triggers & b) st.push(spellName(id));
-  if (u.first_strike) st.push('Первый удар');
-  if (u.ignore_def) st.push('игнорирует DEF');
-  if (u.root) st.push('Корни');
-  if (u.stun) st.push('Оглушён');
-  if (u.charm) st.push(`Очарован Гулем (${u.charm})`);
-  if (u.sentence) st.push('Смертный приговор: погибнет в конце хода');
-  if (u.grove === 1) st.push(`${spellName('nature.unsleeping_grove')}: атакует без тапа`);
-  if (u.fury) st.push(`${spellName('nature.primal_fury')}: Натиск Тура бесплатно, 6 урона`);
-  if (u.scent) st.push(`${spellName('nature.predators_scent')}: Wildgrown +2 к движению к нему`);
-  if (u.sick) st.push('призван в этот ход');
-  if (u.tapped) st.push('атаковал');
-  if (u.moved) st.push('ходил');
-  detailCard(u.card, `\nСейчас: ❤${u.hp}/${u.max_hp} ⚔${u.atk} ➜${u.speed} 🛡${u.def} ◎${u.range < 0 ? '–' : u.range}` +
+  if (u.first_strike) st.push(tr('Первый удар', 'First Strike'));
+  if (u.ignore_def) st.push(tr('игнорирует DEF', 'ignores DEF'));
+  if (u.root) st.push(tr('Корни', 'Root'));
+  if (u.stun) st.push(tr('Оглушён', 'Stunned'));
+  if (u.charm) st.push(tr(`Очарован Гулем (${u.charm})`, `Charmed by a Ghoul (${u.charm})`));
+  if (u.sentence) st.push(tr('Смертный приговор: погибнет в конце хода', 'Death Sentence: dies at the end of the turn'));
+  if (u.grove === 1) st.push(tr(`${spellName('nature.unsleeping_grove')}: атакует без тапа`, `${spellName('nature.unsleeping_grove')}: attacks without tapping`));
+  if (u.fury) st.push(tr(`${spellName('nature.primal_fury')}: Натиск Тура бесплатно, 6 урона`, `${spellName('nature.primal_fury')}: free Horned Charge, 6 damage`));
+  if (u.scent) st.push(tr(`${spellName('nature.predators_scent')}: юниты Древичей получают +2 к движению к нему`, `${spellName('nature.predators_scent')}: Wildgrown units get +2 Movement towards it`));
+  if (u.sick) st.push(tr('призван в этот ход', 'summoned this turn'));
+  if (u.tapped) st.push(tr('атаковал', 'has attacked'));
+  if (u.moved) st.push(tr('ходил', 'has moved'));
+  detailCard(u.card, `\n${tr('Сейчас', 'Now')}: ❤${u.hp}/${u.max_hp} ⚔${u.atk} ➜${u.speed} 🛡${u.def} ◎${u.range < 0 ? '–' : u.range}` +
     (st.length ? '\n' + st.join(' · ') : ''));
 }
 
@@ -496,7 +521,7 @@ function setMode(m) {
   if (!m) bar.classList.add('hidden');
   else {
     bar.classList.remove('hidden');
-    $('prompt-text').textContent = m.prompt + (m.cands && m.cands.size === 0 && !m.opts?.length ? ' — нет допустимых целей' : '');
+    $('prompt-text').textContent = m.prompt + (m.cands && m.cands.size === 0 && !m.opts?.length ? tr(' — нет допустимых целей', ' — no valid targets') : '');
     const o = $('prompt-opts');
     o.innerHTML = '';
     for (const [label, fn, on] of m.opts ?? []) {
@@ -547,13 +572,13 @@ function abilityOpt(i) {
     const cands = new Map();
     S.units.forEach((t, tid) => { if (t.alive && t.owner !== u.owner && landings(tid).size) cands.set(keyOf('u', tid), { ...base, target: TG.Unit, tid }); });
     if (!cands.size) return null;
-    return [label, () => setMode({ prompt: `${name}: кого догнать`, cands, selected: keyOf('u', i),
-      onPick: (k, c) => setMode({ prompt: `${name}: на какой гекс рядом с целью`, cands: landings(c.tid), selected: keyOf('u', i) }) })];
+    return [label, () => setMode({ prompt: tr(`${name}: кого догнать`, `${name}: whom to catch`), cands, selected: keyOf('u', i),
+      onPick: (k, c) => setMode({ prompt: tr(`${name}: на какой гекс рядом с целью`, `${name}: which hex next to the target`), cands: landings(c.tid), selected: keyOf('u', i) }) })];
   }
   const cands = ab.pick === 'cell' ? cellsFor(c => ({ ...base, cell: c }))
     : targetsFor((t, id) => t === TG.Unit || t === TG.Leader ? { ...base, target: t, tid: id } : null);
   if (!cands.size) return null;
-  return [label, () => setMode({ prompt: `${name}: ${label} — выберите цель`, cands, selected: keyOf('u', i) })];
+  return [label, () => setMode({ prompt: tr(`${name}: ${label} — выберите цель`, `${name}: ${label} — choose a target`), cands, selected: keyOf('u', i) })];
 }
 
 function selectUnit(i) {
@@ -564,16 +589,16 @@ function selectUnit(i) {
     const cands = new Map();
     const set = mask(M._hd_move_cells(i, 0), M._hd_move_cells(i, 1));
     for (const c of set) cands.set(keyOf('g', c), { type: T.MoveUnit, unit: i, cell: c });
-    setMode({ prompt: `${name}: куда идти`, cands, selected: keyOf('u', i), opts });
+    setMode({ prompt: tr(`${name}: куда идти`, `${name}: where to go`), cands, selected: keyOf('u', i), opts });
   } else if (S.phase === PH.Combat) {
     const cands = targetsFor((t, id) => t === TG.Ground ? null : { type: T.Attack, unit: i, target: t, tid: id });
-    setMode({ prompt: `${name}: кого атаковать`, cands, selected: keyOf('u', i), opts });
+    setMode({ prompt: tr(`${name}: кого атаковать`, `${name}: whom to attack`), cands, selected: keyOf('u', i), opts });
   } else if (ab) {
-    setMode({ prompt: `${name}: способность`, cands: new Map(), selected: keyOf('u', i), opts });
+    setMode({ prompt: tr(`${name}: способность`, `${name}: ability`), cands: new Map(), selected: keyOf('u', i), opts });
   } else if (S.phase === PH.Leader && u.card && !u.elemental && unitCard(u.card.index).id === 'death.reaper') {
     const cands = targetsFor((t, id) => t === TG.Unit ? { type: T.LeaderAbility, a: AB.Execute, unit: i, target: t, tid: id } : null);
-    setMode({ prompt: 'Жнец: Казнь — выберите вражеского T1/T2 в радиусе 2', cands, selected: keyOf('u', i) });
-  } else setMode({ prompt: `${name}: в фазе Лидера юниты не действуют`, cands: new Map(), selected: keyOf('u', i) });
+    setMode({ prompt: tr('Жнец: Казнь — выберите вражеского T1/T2 в радиусе 2', 'Reaper: Harvest Mark — choose an enemy T1/T2 within 2'), cands, selected: keyOf('u', i) });
+  } else setMode({ prompt: tr(`${name}: в фазе Лидера юниты не действуют`, `${name}: units do not act in the Leader phase`), cands: new Map(), selected: keyOf('u', i) });
 }
 
 // leader_move_cells() is geometry only; the core also checks phase and AP.
@@ -586,10 +611,10 @@ function leaderMoves() {
   return cands;
 }
 function selectLeader() {
-  if (S.phase !== PH.Leader) return toast('Лидер действует в фазе Лидера');
+  if (S.phase !== PH.Leader) return toast(tr('Лидер действует в фазе Лидера', 'The Leader acts in the Leader phase'));
   const cands = leaderMoves();
-  if (!cands.size) return toast('Перемещение невозможно: ' + ERR[tryCmd({ type: T.LeaderMove, cell: 0 })]);
-  setMode({ prompt: `${LEADER[S.active]}: переместиться (1 AP)`, cands, selected: keyOf('l', S.active) });
+  if (!cands.size) return toast(tr('Перемещение невозможно: ', 'Cannot move: ') + ERR[tryCmd({ type: T.LeaderMove, cell: 0 })]);
+  setMode({ prompt: tr(`${LEADER[S.active]}: переместиться (1 AP)`, `${LEADER[S.active]}: move (1 AP)`), cands, selected: keyOf('l', S.active) });
 }
 
 // Commands that activate enchant k of the acting player, by board key.
@@ -605,18 +630,18 @@ function activateEnchant(k) {
   const hint = ENCHANT_UI[sp.id]?.hint ?? '';
   if (mode?.enchant === k) return setMode(null);
   const cands = enchantCands(k);
-  if (!cands.size) return toast(`${name}: сейчас не на кого (${hint})`);
+  if (!cands.size) return toast(tr(`${name}: сейчас не на кого (${hint})`, `${name}: no target now (${hint})`));
   if (cands.has('none')) {
     const c = cands.get('none');
-    return setMode({ prompt: `${name}: ${hint}`, cands: new Map(), enchant: k, opts: [['Применить', () => doCmd(c)]] });
+    return setMode({ prompt: `${name}: ${hint}`, cands: new Map(), enchant: k, opts: [[tr('Применить', 'Use'), () => doCmd(c)]] });
   }
-  setMode({ prompt: `${name}: ${hint} — выберите цель`, cands, enchant: k });
+  setMode({ prompt: tr(`${name}: ${hint} — выберите цель`, `${name}: ${hint} — choose a target`), cands, enchant: k });
 }
 
 function clickHand(h) {
   const ref = S.players[S.active].hand[h];
-  if (S.chain.length) return toast('Идёт цепь: можно ответить чарами со стола или способностью юнита, либо «Пас»');
-  if (S.phase !== PH.Leader) return toast('Карты играются в фазе Лидера');
+  if (S.chain.length) return toast(tr('Идёт цепь: можно ответить чарами со стола или способностью юнита, либо «Пас»', 'A chain is open: answer with an enchantment on the table or a unit ability, or press Pass'));
+  if (S.phase !== PH.Leader) return toast(tr('Карты играются в фазе Лидера', 'Cards are played in the Leader phase'));
   if (ref.kind === 1) {
     const cands = new Map();
     let err = 0;
@@ -625,8 +650,8 @@ function clickHand(h) {
       const e = tryCmd(cmd);
       if (e === 0) cands.set(keyOf('g', c), cmd); else err = e;
     }
-    if (!cands.size) return toast('Призыв невозможен: ' + ERR[err || 5]);
-    return setMode({ prompt: `Призвать ${nameOf(cardOf(ref))}: выберите гекс`, cands, hand: h });
+    if (!cands.size) return toast(tr('Призыв невозможен: ', 'Cannot summon: ') + ERR[err || 5]);
+    return setMode({ prompt: tr(`Призыв: ${nameOf(cardOf(ref))} — выберите гекс`, `Summon ${nameOf(cardOf(ref))}: choose a hex`), cands, hand: h });
   }
   castSpell(h, 0);
 }
@@ -643,7 +668,7 @@ function castSpell(h, b, extra) {
   case 'none': {
     const c = { ...base };
     if (tryCmd(c) !== 0) return fail(c);
-    return setMode({ prompt: `${name}: применить?`, cands: new Map(), hand: h, opts: [['Применить', () => doCmd(c)]] });
+    return setMode({ prompt: tr(`${name}: применить?`, `${name}: use it?`), cands: new Map(), hand: h, opts: [[tr('Применить', 'Use'), () => doCmd(c)]] });
   }
   case 'cell2': {                    // Command.cell, then extra[0]
     const pair = (c, d) => ({ ...base, cell: c, extra: [d, NONE, NONE, NONE] });
@@ -678,10 +703,10 @@ function castSpell(h, b, extra) {
   case 'transfusion': {              // Command.b = mode; extra[0] = amount (as much as fits; 1–3 asked for mode 1)
     const amt = b === 1 ? 1 : 5;
     const cands = targetsFor((t, id) => ({ ...base, target: t, tid: id, extra: [amt, NONE, NONE, NONE] }));
-    const onPick = b !== 1 ? null : (k, c) => setMode({ prompt: `${name}: сколько ХП Лича перевести в Кровь`, cands: new Map(), hand: h,
+    const onPick = b !== 1 ? null : (k, c) => setMode({ prompt: tr(`${name}: сколько ХП Лича перевести в Кровь`, `${name}: how much HP of the Lich to turn into Blood`), cands: new Map(), hand: h,
       opts: [1, 2, 3].filter(n => tryCmd({ ...c, extra: [n, NONE, NONE, NONE] }) === 0)
         .map(n => [`${n}`, () => doCmd({ ...c, extra: [n, NONE, NONE, NONE] })]) });
-    return setMode({ prompt: `${name}: выберите цель`, cands, hand: h, opts, onPick });
+    return setMode({ prompt: tr(`${name}: выберите цель`, `${name}: choose a target`), cands, hand: h, opts, onPick });
   }
   case 'targets': {                  // up to N enemies in extra: unit index, or 0x80 | player for a Leader
     const chosen = extra ?? [];
@@ -692,22 +717,22 @@ function castSpell(h, b, extra) {
       S.units.forEach((u, i) => { if (u.alive) add(keyOf('u', i), i); });
       for (let p = 0; p < 2; p++) if (S.players[p].leader_alive) add(keyOf('l', p), 0x80 | p);
     }
-    const fin = chosen.length ? [[`Ударить (${chosen.length})`, () => doCmd({ ...base, extra: ext(chosen) })]] : [];
-    return setMode({ prompt: `${name}: цели ${chosen.length}/${ui.max} (урон делится по очереди)`, cands, hand: h, opts: fin,
+    const fin = chosen.length ? [[tr(`Ударить (${chosen.length})`, `Strike (${chosen.length})`), () => doCmd({ ...base, extra: ext(chosen) })]] : [];
+    return setMode({ prompt: tr(`${name}: цели ${chosen.length}/${ui.max} (урон делится по очереди)`, `${name}: targets ${chosen.length}/${ui.max} (damage is dealt out in turn)`), cands, hand: h, opts: fin,
       onPick: (k, x) => castSpell(h, b, [...chosen, x]) });
   }
   case 'harvest': {                  // up to 2 Death unit cards from the discard; each gives 2 IM or 1 Blood
     const pl = S.players[S.active];
     const ok = pl.discard.map((r, i) => tryCmd({ ...base, extra: [i, NONE, NONE, NONE] }) === 0);
-    if (!ok.some(Boolean)) return toast(`${name}: в сбросе нет юнитов Смерти`);
+    if (!ok.some(Boolean)) return toast(tr(`${name}: в сбросе нет юнитов Нави`, `${name}: no Darkborn units in the discard`));
     const sel = [];
-    return openModal(`${name}: до 2 юнитов Смерти из сброса под колоду`, body => {
+    return openModal(tr(`${name}: до 2 юнитов Нави из сброса под колоду`, `${name}: up to 2 Darkborn units from the discard under the deck`), body => {
       const wrap = document.createElement('div'); wrap.className = 'cards small';
       const row = document.createElement('div'); row.className = 'row';
       const redo = () => {
         row.innerHTML = '';
         const ex = [sel[0] ?? NONE, sel[1] ?? NONE, NONE, NONE];
-        const ways = sel.length === 1 ? [['2 IM', 0], ['1 Кровь', 1]] : sel.length === 2 ? [['4 IM', 0], ['2 IM + 1 Кровь', 2], ['2 Крови', 3]] : [];
+        const ways = sel.length === 1 ? [['2 IM', 0], [tr('1 Кровь', '1 Blood'), 1]] : sel.length === 2 ? [['4 IM', 0], [tr('2 IM + 1 Кровь', '2 IM + 1 Blood'), 2], [tr('2 Крови', '2 Blood'), 3]] : [];
         for (const [l, bb] of ways) {
           const bt = document.createElement('button'); bt.textContent = l;
           bt.onclick = () => { closeModal(); doCmd({ ...base, b: bb, extra: ex }); };
@@ -728,12 +753,12 @@ function castSpell(h, b, extra) {
     });
   }
   case 'colour':
-    return setMode({ prompt: `${name}: выберите цвет`, cands: new Map(), hand: h,
-      opts: COLORS.map((_, i) => [COLOR_RU[i], () => doCmd({ ...base, b: i })]) });
+    return setMode({ prompt: tr(`${name}: выберите цвет`, `${name}: choose a colour`), cands: new Map(), hand: h,
+      opts: COLORS.map((_, i) => [COLOR_NAME[i], () => doCmd({ ...base, b: i })]) });
   case 'cell':
   case 'discard-cell': {
     const cands = cellsFor(c => ({ ...base, cell: c, extra }));
-    return setMode({ prompt: `${name}: выберите гекс`, cands, hand: h, opts });
+    return setMode({ prompt: tr(`${name}: выберите гекс`, `${name}: choose a hex`), cands, hand: h, opts });
   }
   case 'cells': {
     const chosen = extra ?? [];
@@ -745,8 +770,8 @@ function castSpell(h, b, extra) {
         const cmd = { ...base, extra: ext([...chosen, c]) };
         if (tryCmd(cmd) === 0) cands.set(keyOf('g', c), cmd);
       }
-    const fin = chosen.length ? [[`Ударить (${chosen.length})`, () => doCmd({ ...base, extra: ext(chosen) })]] : [];
-    return setMode({ prompt: `${name}: гексы ${chosen.length}/${ui.max}`, cands, hand: h, chosen, opts: fin,
+    const fin = chosen.length ? [[tr(`Ударить (${chosen.length})`, `Strike (${chosen.length})`), () => doCmd({ ...base, extra: ext(chosen) })]] : [];
+    return setMode({ prompt: tr(`${name}: гексы ${chosen.length}/${ui.max}`, `${name}: hexes ${chosen.length}/${ui.max}`), cands, hand: h, chosen, opts: fin,
       onPick: (k) => castSpell(h, b, [...chosen, +k.slice(1)]) });
   }
   case 'hand-cell': {               // a Nature T1 from hand onto a Forest / River (index after this spell leaves)
@@ -754,8 +779,8 @@ function castSpell(h, b, extra) {
     const after = i => i < h ? i : i - 1;
     const ok = pl.hand.map((r, i) => i !== h && r.kind === 1 &&
       [...Array(GEO.length).keys()].some(c => tryCmd({ ...base, cell: c, extra: [after(i), NONE, NONE, NONE] }) === 0));
-    if (!ok.some(Boolean)) return toast(`${name}: нет подходящего юнита или гекса`);
-    return openModal(`${name}: кого призвать`, body => {
+    if (!ok.some(Boolean)) return toast(tr(`${name}: нет подходящего юнита или гекса`, `${name}: no suitable unit or hex`));
+    return openModal(tr(`${name}: кого призвать`, `${name}: whom to summon`), body => {
       const wrap = document.createElement('div'); wrap.className = 'cards small';
       pl.hand.forEach((r, i) => {
         if (i === h || r.kind !== 1) return;
@@ -763,7 +788,7 @@ function castSpell(h, b, extra) {
         if (ok[i]) el.onclick = () => {
           closeModal();
           const cands = cellsFor(c => ({ ...base, cell: c, extra: [after(i), NONE, NONE, NONE] }));
-          setMode({ prompt: `${name}: ${nameOf(cardOf(r))} — выберите Лес или Реку`, cands, hand: h });
+          setMode({ prompt: tr(`${name}: ${nameOf(cardOf(r))} — выберите Лес или Реку`, `${name}: ${nameOf(cardOf(r))} — choose a Forest or a River`), cands, hand: h });
         };
         wrap.appendChild(el);
       });
@@ -779,8 +804,8 @@ function castSpell(h, b, extra) {
       }
       return tryCmd({ ...base, extra: [i, NONE, NONE, NONE] }) === 0;
     });
-    if (!ok.some(Boolean)) return toast(`${name}: в сбросе нет подходящих карт`);
-    return openModal(`${name}: выберите карту из сброса`, body => {
+    if (!ok.some(Boolean)) return toast(tr(`${name}: в сбросе нет подходящих карт`, `${name}: no suitable cards in the discard`));
+    return openModal(tr(`${name}: выберите карту из сброса`, `${name}: choose a card from the discard`), body => {
       const wrap = document.createElement('div'); wrap.className = 'cards small';
       pl.discard.forEach((r, i) => {
         const el = cardEl(r, { small: true, off: !ok[i] });
@@ -788,7 +813,7 @@ function castSpell(h, b, extra) {
           closeModal();
           if (ui.then === 'cell') {
             const cands = cellsFor(c => ({ ...base, cell: c, extra: [i, NONE, NONE, NONE] }));
-            setMode({ prompt: `${name}: ${nameOf(cardOf(r))} — выберите гекс`, cands, hand: h, opts });
+            setMode({ prompt: tr(`${name}: ${nameOf(cardOf(r))} — выберите гекс`, `${name}: ${nameOf(cardOf(r))} — choose a hex`), cands, hand: h, opts });
           } else doCmd({ ...base, extra: [i, NONE, NONE, NONE] });
         };
         wrap.appendChild(el);
@@ -800,7 +825,7 @@ function castSpell(h, b, extra) {
   default: {
     const cands = targetsFor((t, id) => ({ ...base, target: t, tid: id }));
     const onPick = ui.splash ? (k, c) => fireballSplash(c, name) : null;
-    return setMode({ prompt: `${name}: выберите цель`, cands, hand: h, opts, onPick });
+    return setMode({ prompt: tr(`${name}: выберите цель`, `${name}: choose a target`), cands, hand: h, opts, onPick });
   }
   }
 }
@@ -815,8 +840,8 @@ function fireballSplash(c, name) {
       cands.set(keyOf('u', i), { ...c, extra: [i, NONE, NONE, NONE] });
   });
   if (!cands.size) return doCmd(c);
-  setMode({ prompt: `${name}: кому избыточный урон (если цель погибнет)`, cands, selected: keyOf('u', c.tid),
-    opts: [['Никому', () => doCmd(c)]] });
+  setMode({ prompt: tr(`${name}: кому избыточный урон (если цель погибнет)`, `${name}: who takes the excess damage (if the target dies)`), cands, selected: keyOf('u', c.tid),
+    opts: [[tr('Никому', 'Nobody'), () => doCmd(c)]] });
 }
 function hexDist(a, b) {
   const [q1, r1] = GEO[a], [q2, r2] = GEO[b];
@@ -860,7 +885,9 @@ function actable() {
 
 // ---- Leader actions (panel buttons) ----
 // Icon and one-word caption per Leader action (by the start of its label); the full label is the tooltip / detail text.
-const ACT_ICON = [['Добыть', '⛏', 'Добыть'], ['Ритуал', '🔮', 'Ритуал'], ['Алхимия:', '⚗️', 'Алхимия'], ['Открыть', '🔓', 'Откр. PM'], ['Переместить', '👣', 'Шаг'], ['Хождение Чащей', '🌳', 'Чаща'], ['Разрастание', '🌱', 'Рост'], ['Благословение', '✚', 'Благосл.'], ['Освящение', '☀️', 'Освящ.'], ['Опаление', '🔥', 'Опаление'], ['Поднять', '🧟', 'Поднять'], ['Кровопускание', '🩸', 'Кровь'], ['Осквернение', '☠️', 'Скверна'], ['Казнь:', '🪓', 'Казнь'], ['Зов Кургана', '⚱️', 'Курган']];
+const ACT_ICON = tr(
+  [['Добыть', '⛏', 'Добыть'], ['Ритуал', '🔮', 'Ритуал'], ['Алхимия:', '⚗️', 'Алхимия'], ['Открыть', '🔓', 'Откр. PM'], ['Переместить', '👣', 'Шаг'], ['Хождение Чащей', '🌳', 'Чаща'], ['Разрастание', '🌱', 'Рост'], ['Благословение', '✚', 'Благосл.'], ['Освящение', '☀️', 'Освящ.'], ['Опаление', '🔥', 'Опаление'], ['Поднять', '🧟', 'Поднять'], ['Кровопускание', '🩸', 'Кровь'], ['Осквернение', '☠️', 'Скверна'], ['Казнь:', '🪓', 'Казнь'], ['Зов Кургана', '⚱️', 'Курган']],
+  [['Mine', '⛏', 'Mine'], ['Ritual', '🔮', 'Ritual'], ['Alchemy:', '⚗️', 'Alchemy'], ['Unlock', '🔓', 'Unlock'], ['Move', '👣', 'Step'], ['Treewalker', '🌳', 'Treewalk'], ['Overgrowth', '🌱', 'Grow'], ['Blessing', '✚', 'Bless'], ['Consecrate', '☀️', 'Consecr.'], ['Scorch', '🔥', 'Scorch'], ['Raise', '🧟', 'Raise'], ['Bloodletting', '🩸', 'Blood'], ['Desecrate', '☠️', 'Desecr.'], ['Harvest Mark:', '🪓', 'Mark'], ['Barrow Call', '⚱️', 'Barrow']]);
 const actIcon = label => ACT_ICON.find(([k]) => label.startsWith(k)) ?? [null, '•', label.split(' ')[0]];
 function leaderActions(p) {
   const pl = S.players[p];
@@ -868,60 +895,60 @@ function leaderActions(p) {
   const can = c => tryCmd(c) === 0;
   const tile = S.board[pl.leader_cell];
   const tileCols = COLORS.map((_, i) => i).filter(i => tile && tile.colors >> i & 1);
-  acts.push(['Добыть (2 AP): +1 PM цвета гекса', can({ type: T.Mine, a: NONE }), () => {
+  acts.push([tr('Добыть (2 AP): +1 PM цвета гекса', "Mine (2 AP): +1 PM of the hex's colour"), can({ type: T.Mine, a: NONE }), () => {
     if (tileCols.length > 1)
-      setMode({ prompt: 'Добыть: какой цвет', cands: new Map(), opts: tileCols.map(i => [COLOR_RU[i], () => doCmd({ type: T.Mine, a: i })]) });
+      setMode({ prompt: tr('Добыть: какой цвет', 'Mine: which colour'), cands: new Map(), opts: tileCols.map(i => [COLOR_NAME[i], () => doCmd({ type: T.Mine, a: i })]) });
     else doCmd({ type: T.Mine, a: NONE });
   }]);
   const ritual = COLORS.map((_, i) => i).filter(i => can({ type: T.Ritual, a: i }));
-  acts.push(['Ритуал (1 AP): вся IM в один цвет', ritual.length > 0, () =>
-    setMode({ prompt: 'Ритуал: в какой цвет', cands: new Map(), opts: ritual.map(i => [COLOR_RU[i], () => doCmd({ type: T.Ritual, a: i })]) })]);
+  acts.push([tr('Ритуал (1 AP): вся IM в один цвет', 'Ritual (1 AP): all IM into one colour'), ritual.length > 0, () =>
+    setMode({ prompt: tr('Ритуал: в какой цвет', 'Ritual: into which colour'), cands: new Map(), opts: ritual.map(i => [COLOR_NAME[i], () => doCmd({ type: T.Ritual, a: i })]) })]);
   const alchTo = i => COLORS.map((_, j) => j).filter(j => can({ type: T.Alchemy, a: i, b: j }));
   const alchFrom = COLORS.map((_, i) => i).filter(i => alchTo(i).length > 0);
-  acts.push(['Алхимия: 2 IM → 1 IM другого цвета', alchFrom.length > 0, () =>
-    setMode({ prompt: 'Алхимия: отдать 2 IM цвета', cands: new Map(), opts: alchFrom.map(i => [COLOR_RU[i], () =>
-      setMode({ prompt: `Алхимия: 2 ${COLOR_RU[i]} → 1`, cands: new Map(), opts: alchTo(i).map(j => [COLOR_RU[j], () => doCmd({ type: T.Alchemy, a: i, b: j })]) })]) })]);
-  acts.push(['Открыть PM (1 AP)', can({ type: T.UnlockPm }), () => doCmd({ type: T.UnlockPm })]);
-  acts.push([`Переместить ${LEADER[p]}а (1 AP)`, leaderMoves().size > 0, selectLeader]);
+  acts.push([tr('Алхимия: 2 IM → 1 IM другого цвета', 'Alchemy: 2 IM → 1 IM of another colour'), alchFrom.length > 0, () =>
+    setMode({ prompt: tr('Алхимия: отдать 2 IM цвета', 'Alchemy: give 2 IM of colour'), cands: new Map(), opts: alchFrom.map(i => [COLOR_NAME[i], () =>
+      setMode({ prompt: tr(`Алхимия: 2 ${COLOR_NAME[i]} → 1`, `Alchemy: 2 ${COLOR_NAME[i]} → 1`), cands: new Map(), opts: alchTo(i).map(j => [COLOR_NAME[j], () => doCmd({ type: T.Alchemy, a: i, b: j })]) })]) })]);
+  acts.push([tr('Открыть PM (1 AP)', 'Unlock PM (1 AP)'), can({ type: T.UnlockPm }), () => doCmd({ type: T.UnlockPm })]);
+  acts.push([tr('Переместить Лидера (1 AP)', 'Move the Leader (1 AP)'), leaderMoves().size > 0, selectLeader]);
   const ab = (a, extra = {}) => ({ type: T.LeaderAbility, a, ...extra });
   const abCells = (a, b = 0) => cellsFor(c => ab(a, { cell: c, b }));
   if (pl.faction === F.Nature) {
     const tw = abCells(AB.Treewalker);
-    acts.push(['Хождение Чащей (1 AP): телепорт на Лес в R3', tw.size > 0, () => setMode({ prompt: 'Хождение Чащей: выберите Лес', cands: tw })]);
-    const og = b => setMode({ prompt: `Разрастание: гекс в R2 → ${b ? 'Река/Озеро' : 'Лес'} (3 G IM, по цепи от города 2 G IM)`,
-      cands: abCells(AB.Overgrowth, b), opts: [['Лес', () => og(0), b === 0], ['Река/Озеро', () => og(1), b === 1]] });
-    acts.push(['Разрастание (1 AP, 3 или 2 G IM)', abCells(AB.Overgrowth, 0).size > 0 || abCells(AB.Overgrowth, 1).size > 0, () => og(0)]);
+    acts.push([tr('Хождение Чащей (1 AP): телепорт на Лес в R3', 'Treewalker (1 AP): teleport to a Forest in R3'), tw.size > 0, () => setMode({ prompt: tr('Хождение Чащей: выберите Лес', 'Treewalker: choose a Forest'), cands: tw })]);
+    const og = b => setMode({ prompt: tr(`Разрастание: гекс в R2 → ${b ? 'Река/Озеро' : 'Лес'} (3 G IM, по цепи от города 2 G IM)`, `Overgrowth: a hex in R2 → ${b ? 'River/Lake' : 'Forest'} (3 G IM, 2 G IM if chained to the city)`),
+      cands: abCells(AB.Overgrowth, b), opts: [[tr('Лес', 'Forest'), () => og(0), b === 0], [tr('Река/Озеро', 'River/Lake'), () => og(1), b === 1]] });
+    acts.push([tr('Разрастание (1 AP, 3 или 2 G IM)', 'Overgrowth (1 AP, 3 or 2 G IM)'), abCells(AB.Overgrowth, 0).size > 0 || abCells(AB.Overgrowth, 1).size > 0, () => og(0)]);
   } else if (pl.faction === F.Light) {
     const bl = targetsFor((t, id) => t === TG.Unit ? ab(AB.Bless, { target: t, tid: id }) : null);
-    acts.push(['Благословение (1 AP, 1 W IM): 2 фишки союзнику в R2', bl.size > 0, () => setMode({ prompt: 'Благословение: выберите союзника', cands: bl })]);
+    acts.push([tr('Благословение (1 AP, 1 W IM): 2 фишки союзнику в R2', 'Blessing (1 AP, 1 W IM): 2 tokens to an ally in R2'), bl.size > 0, () => setMode({ prompt: tr('Благословение: выберите союзника', 'Blessing: choose an ally'), cands: bl })]);
     const cg = abCells(AB.Consecrate);
-    acts.push(['Освящение (1 AP, 5 W IM): соседний гекс → Святая земля', cg.size > 0, () => setMode({ prompt: 'Освящение: выберите гекс', cands: cg })]);
+    acts.push([tr('Освящение (1 AP, 5 W IM): соседний гекс → Святая земля', 'Consecrate Ground (1 AP, 5 W IM): adjacent hex → Sacred Ground'), cg.size > 0, () => setMode({ prompt: tr('Освящение: выберите гекс', 'Consecrate Ground: choose a hex'), cands: cg })]);
   } else if (pl.faction === F.Fire) {
     const cands = abCells(AB.Scorch);
-    acts.push(['Опаление (1 AP, 4 R IM): гекс в R2 → красный, 3 урона', cands.size > 0, () =>
-      setMode({ prompt: 'Опаление: выберите гекс', cands })]);
+    acts.push([tr('Опаление (1 AP, 4 R IM): гекс в R2 → красный, 3 урона', 'Scorch (1 AP, 4 R IM): hex in R2 → red, 3 damage'), cands.size > 0, () =>
+      setMode({ prompt: tr('Опаление: выберите гекс', 'Scorch: choose a hex'), cands })]);
   } else {
-    const rd = b => setMode({ prompt: 'Поднять мертвеца: гекс рядом с Личом', cands: abCells(AB.RaiseDead, b),
-      opts: [['Платить HP', () => rd(0), b === 0], ['Платить Кровью', () => rd(1), b === 1]] });
-    acts.push(['Поднять мертвеца (1 AP)', abCells(AB.RaiseDead, 0).size > 0 || abCells(AB.RaiseDead, 1).size > 0, () => rd(0)]);
-    acts.push(['Кровопускание (1 AP): 2 HP → 2 Крови', can(ab(AB.Bloodletting)), () => doCmd(ab(AB.Bloodletting))]);
+    const rd = b => setMode({ prompt: tr('Поднять мертвеца: гекс рядом с Личом', 'Raise Dead: a hex next to the Lich'), cands: abCells(AB.RaiseDead, b),
+      opts: [[tr('Платить HP', 'Pay HP'), () => rd(0), b === 0], [tr('Платить Кровью', 'Pay Blood'), () => rd(1), b === 1]] });
+    acts.push([tr('Поднять мертвеца (1 AP)', 'Raise Dead (1 AP)'), abCells(AB.RaiseDead, 0).size > 0 || abCells(AB.RaiseDead, 1).size > 0, () => rd(0)]);
+    acts.push([tr('Кровопускание (1 AP): 2 HP → 2 Крови', 'Bloodletting (1 AP): 2 HP → 2 Blood'), can(ab(AB.Bloodletting)), () => doCmd(ab(AB.Bloodletting))]);
     const ds = abCells(AB.Desecrate);
-    acts.push(['Осквернение (1 AP, 6 B IM): соседний гекс → чёрный, юнит из сброса в руку', ds.size > 0, () => desecrate(pl, ab)]);
-    acts.push(['Казнь: кликните Жнеца на поле', false, null]);
+    acts.push([tr('Осквернение (1 AP, 6 B IM): соседний гекс → чёрный, юнит из сброса в руку', 'Desecrate (1 AP, 6 B IM): adjacent hex → black, a unit from the discard to your hand'), ds.size > 0, () => desecrate(pl, ab)]);
+    acts.push([tr('Казнь: кликните Жнеца на поле', 'Harvest Mark: click the Reaper on the board'), false, null]);
     const bc = (b, x) => ab(AB.BarrowCall, { b, extra: [x[0] ?? NONE, x[1] ?? NONE, NONE, NONE] });
     const bcOk = pl.discard.some((_, i) => can(bc(0, [i])) || can(bc(1, [i])));
-    acts.push(['Зов Кургана (1 AP, 1 B IM, 1 Кровь; нужен Драугр): карта из сброса в руку или 2 в колоду', bcOk, () => barrowCall(p, bc)]);
+    acts.push([tr('Зов Кургана (1 AP, 1 B IM, 1 Кровь; нужен Драугр): карта из сброса в руку или 2 в колоду', 'Barrow Call (1 AP, 1 B IM, 1 Blood; needs a Draugr): a card from the discard to your hand, or 2 into the deck'), bcOk, () => barrowCall(p, bc)]);
   }
   return acts;
 }
 
 // Desecrate: first the unit that comes back from the discard (if there is one), then the hex.
 function desecrate(pl, ab) {
-  const pickHex = x => setMode({ prompt: 'Осквернение: выберите гекс',
+  const pickHex = x => setMode({ prompt: tr('Осквернение: выберите гекс', 'Desecrate: choose a hex'),
     cands: cellsFor(c => ab(AB.Desecrate, { cell: c, extra: [x, NONE, NONE, NONE] })) });
   const units = pl.discard.map((r, i) => [r, i]).filter(([r]) => r.kind === 1);
   if (!units.length) return pickHex(NONE);
-  openModal('Осквернение: какой юнит вернуть в руку', body => {
+  openModal(tr('Осквернение: какой юнит вернуть в руку', 'Desecrate: which unit returns to your hand'), body => {
     const wrap = document.createElement('div'); wrap.className = 'cards small';
     for (const [r, i] of units) {
       const el = cardEl(r, { small: true });
@@ -936,11 +963,11 @@ function desecrate(pl, ab) {
 function barrowCall(p, bc) {
   const pl = S.players[p], can = c => tryCmd(c) === 0;
   let mode = 0; const chosen = [];
-  openModal('Зов Кургана', body => {
+  openModal(tr('Зов Кургана', 'Barrow Call'), body => {
     const fill = () => {
       body.innerHTML = '';
       const row = document.createElement('div'); row.className = 'row';
-      for (const [l, m] of [['В руку (1 карта)', 0], ['В колоду (до 2)', 1]]) {
+      for (const [l, m] of [[tr('В руку (1 карта)', 'To hand (1 card)'), 0], [tr('В колоду (до 2)', 'Into the deck (up to 2)'), 1]]) {
         const b = document.createElement('button'); b.textContent = l + (mode === m ? ' ✓' : '');
         b.onclick = () => { mode = m; chosen.length = 0; fill(); }; row.appendChild(b);
       }
@@ -960,7 +987,7 @@ function barrowCall(p, bc) {
       });
       body.appendChild(wrap);
       if (mode === 1) {
-        const go = document.createElement('button'); go.textContent = `Замешать в колоду (${chosen.length})`;
+        const go = document.createElement('button'); go.textContent = tr(`Замешать в колоду (${chosen.length})`, `Shuffle into the deck (${chosen.length})`);
         go.disabled = !chosen.length || !can(bc(1, chosen));
         go.onclick = () => { closeModal(); doCmd(bc(1, chosen)); };
         body.appendChild(go);
@@ -983,12 +1010,12 @@ function render() {
   if (!S) return;
   const a = S.active;
   $('turninfo').innerHTML = S.phase === PH.GameOver
-    ? `<b>Победа: <span class="p${S.winner}">${PNAME[S.winner]}</span></b>`
-    : `Ход ${S.turn} · <b class="p${S.turn_player}">${PNAME[S.turn_player]}</b>` + chainHtml() +
-      (aiTurn() ? ' <span class="spin"></span> компьютер думает' : '');
-  $('phases').innerHTML = PHASE_RU.map((n, i) => `<span class="${i === S.phase ? 'on' : ''}">${n}</span>`).join('→');
+    ? `<b>${tr('Победа', 'Victory')}: <span class="p${S.winner}">${PNAME[S.winner]}</span></b>`
+    : `${tr('Ход', 'Turn')} ${S.turn} · <b class="p${S.turn_player}">${PNAME[S.turn_player]}</b>` + chainHtml() +
+      (aiTurn() ? tr(' <span class="spin"></span> компьютер думает', ' <span class="spin"></span> the computer is thinking') : '');
+  $('phases').innerHTML = PHASE_NAME.map((n, i) => `<span class="${i === S.phase ? 'on' : ''}">${n}</span>`).join('→');
   const next = $('btn-next');
-  next.textContent = S.chain.length ? 'Пас ▶' : ['К движению ▶', 'К бою ▶', 'Закончить ход ▶', '—'][S.phase];
+  next.textContent = S.chain.length ? tr('Пас ▶', 'Pass ▶') : tr(['К движению ▶', 'К бою ▶', 'Закончить ход ▶', '—'], ['Move ▶', 'Combat ▶', 'End turn ▶', '—'])[S.phase];
   next.classList.toggle('pass', S.chain.length > 0);
   next.disabled = S.phase === PH.GameOver || (net.on && S.active !== net.me) || aiTurn() || S.pushes.length > 0;
   const can = actable();
@@ -1008,19 +1035,19 @@ function render() {
 function pushPrompt() {
   if (!S.pushes.length || aiTurn() || (net.on && S.active !== net.me) || mode?.push) return;
   const u = S.pushes[0];
-  setMode({ push: true, prompt: `Натиск Сурта: куда отступает ${unitName(S.units[u])}`,
+  setMode({ push: true, prompt: tr(`Натиск Сурта: куда отступает ${unitName(S.units[u])}`, `Surtr's Onslaught: where does ${unitName(S.units[u])} retreat`),
     cands: cellsFor(c => ({ type: T.Push, unit: u, cell: c })), selected: keyOf('u', u) });
 }
 
 // An open chain: what waits to resolve (last on top) and who may answer now.
 function linkText(l) {
   const u = i => S.units[i] ? unitName(S.units[i]) : '?';
-  const tgt = () => l.target === TG.Unit ? u(l.tid) : l.target === TG.Leader ? LEADER[l.tid] : l.target === TG.City ? `город (${PNAME[l.tid]})` : 'гекс';
+  const tgt = () => l.target === TG.Unit ? u(l.tid) : l.target === TG.Leader ? LEADER[l.tid] : l.target === TG.City ? cityName(l.tid) : tr('гекс', 'a hex');
   switch (l.type) {
-  case T.Attack: return `${u(l.unit)} атакует ${tgt()}`;
-  case T.CastSpell: { const r = S.players[l.player].hand[l.a]; return `${LEADER[l.player]}: ${r ? nameOf(cardOf(r)) : 'заклинание'}`; }
-  case T.LeaderAbility: return `${LEADER[l.player]}: способность`;
-  case T.UnitAbility: return `${u(l.unit)}: способность`;
+  case T.Attack: return `${u(l.unit)} ⚔ ${tgt()}`;
+  case T.CastSpell: { const r = S.players[l.player].hand[l.a]; return `${LEADER[l.player]}: ${r ? nameOf(cardOf(r)) : tr('заклинание', 'spell')}`; }
+  case T.LeaderAbility: return tr(`${LEADER[l.player]}: способность`, `${LEADER[l.player]}: ability`);
+  case T.UnitAbility: return tr(`${u(l.unit)}: способность`, `${u(l.unit)}: ability`);
   case T.Activate: return `${PNAME[l.player]}: ${nameOf(spellCard(l.card.index))}`;
   }
   return '?';
@@ -1028,7 +1055,7 @@ function linkText(l) {
 function chainHtml() {
   if (!S.chain.length) return '';
   const links = S.chain.map(l => `<span class="p${l.player}">${esc(linkText(l))}</span>`).join(' ← ');
-  return `<div class="chain">⚡ Цепь: ${links} · отвечает <b class="p${S.active}">${PNAME[S.active]}</b> (или «Пас»)</div>`;
+  return `<div class="chain">⚡ ${tr('Цепь', 'Chain')}: ${links} · ${tr('ответ', 'to answer')}: <b class="p${S.active}">${PNAME[S.active]}</b> (${tr('или «Пас»', 'or Pass')})</div>`;
 }
 
 // Game over: a big banner over the board (once per game; "Посмотреть поле" hides it).
@@ -1039,16 +1066,16 @@ function renderVictory() {
   if (victoryShown) return;
   victoryShown = true;
   const w = S.winner, l = w ^ 1;
-  const why = S.players[l].city_hp <= 0 ? `Город (${PNAME[l]}) разрушен`
-    : `${LEADER[l]} (${PNAME[l]}) не вернулся за ${3} хода`;
-  let title = 'ПОБЕДА!', sub = `<b class="p${w}">${PNAME[w]} — ${LEADER[w]}</b> побеждает. ${why}.`;
-  if (net.on) title = w === net.me ? 'ПОБЕДА!' : 'ПОРАЖЕНИЕ';
-  else if (save?.ai?.[w] && !save?.ai?.[l]) title = 'ПОРАЖЕНИЕ';
-  el.style.setProperty('--vc', title === 'ПОРАЖЕНИЕ' ? '#c33' : isDark(PCOL[w]) ? PALE : PCOL[w]);
+  const why = S.players[l].city_hp <= 0 ? tr(`Столица разрушена: ${cityName(l)}`, `Capital destroyed: ${cityName(l)}`)
+    : tr(`Лидер не вернулся за 3 хода: ${LEADER[l]} (${PNAME[l]})`, `The Leader did not return in 3 turns: ${LEADER[l]} (${PNAME[l]})`);
+  const lost = net.on ? w !== net.me : save?.ai?.[w] && !save?.ai?.[l];
+  const title = lost ? tr('ПОРАЖЕНИЕ', 'DEFEAT') : tr('ПОБЕДА!', 'VICTORY!');
+  const sub = `<b class="p${w}">${PNAME[w]} — ${LEADER[w]}</b> ${tr('побеждает', 'wins')}. ${why}.`;
+  el.style.setProperty('--vc', lost ? '#c33' : isDark(PCOL[w]) ? PALE : PCOL[w]);
   $('v-title').textContent = title;
   $('v-sub').innerHTML = sub;
   el.classList.remove('hidden');
-  if (fx.busy() > 0) sfx.play(title === 'ПОРАЖЕНИЕ' ? 'defeat' : 'fanfare', 0.8);   // only when it ended just now, not on reload
+  if (fx.busy() > 0) sfx.play(lost ? 'defeat' : 'fanfare', 0.8);   // only when it ended just now, not on reload
 }
 
 // Phone: a tap outside an open panel folds it again.
@@ -1060,24 +1087,24 @@ function renderPanel(p) {
   el.classList.toggle('active', act);
   el.classList.toggle('foe', strip() && !act);   // phone: the side not acting folds to one line (tap opens it)
   const units = S.units.filter(u => u.alive && u.owner === p).length;
-  let html = `<h2 class="p${p}">${PNAME[p]} — ${LEADER[p]}<small class="sum">${pl.leader_alive ? `❤ ${pl.leader_hp}` : '✝'} · ♜ ${pl.city_hp} · рука ${pl.hand.length}</small></h2>
-    <div class="stat"><span>Лидер</span><b>${pl.leader_alive ? `❤ ${pl.leader_hp}/15` : `мёртв (осталось ходов: ${pl.backup_turns_left})`}</b></div>
-    <div class="stat"><span>Город</span><b>${pl.city_hp}/20</b></div>
+  let html = `<h2 class="p${p}">${PNAME[p]} — ${LEADER[p]}<small class="sum">${pl.leader_alive ? `❤ ${pl.leader_hp}` : '✝'} · ♜ ${pl.city_hp} · ${tr('рука', 'hand')} ${pl.hand.length}</small></h2>
+    <div class="stat"><span>${tr('Лидер', 'Leader')}</span><b>${pl.leader_alive ? `❤ ${pl.leader_hp}/15` : tr(`мёртв (осталось ходов: ${pl.backup_turns_left})`, `dead (turns left: ${pl.backup_turns_left})`)}</b></div>
+    <div class="stat"><span>${tr('Столица', 'Capital')} · ${FACT[pl.faction].capital}</span><b>${pl.city_hp}/20</b></div>
     <div class="stat"><span>AP</span><b>${act ? pl.ap : '–'}</b></div>
-    ${pl.faction === F.Death ? `<div class="stat"><span>Кровь (всего)</span><b>${pl.blood_pool} (на Личе ${pl.lich_blood})</b></div>` : ''}
-    ${pl.shroud ? '<div>🛡 Багровый покров</div>' : ''}${pl.arcane_focus ? '<div>✦ Фокус: −1 IM на след. заклинание</div>' : ''}${pl.flame_barrier ? '<div>🔥 Огненный барьер на Пироманте</div>' : ''}${pl.charnel ? '<div>⚰ Костница (Кровь ≥ 3)</div>' : ''}${pl.eclipse ? '<div>🌑 Вечное затмение (Кровь ≥ 4)</div>' : ''}${pl.cheap_raise ? '<div>⚰ Поднять мёртвого: только AP</div>' : ''}${pl.sanctuary ? `<div>⛨ Святилище: +2 DEF союзникам в зоне (${pl.sanctuary})</div>` : ''}
-    <div class="section mana-sec"><h4>Мана</h4>
+    ${pl.faction === F.Death ? `<div class="stat"><span>${tr('Кровь (всего)', 'Blood (total)')}</span><b>${pl.blood_pool} (${tr('на Личе', 'on the Lich')} ${pl.lich_blood})</b></div>` : ''}
+    ${pl.shroud ? `<div>🛡 ${spellName('death.crimson_shroud')}</div>` : ''}${pl.arcane_focus ? tr('<div>✦ Фокус: −1 IM на след. заклинание</div>', '<div>✦ Focus: −1 IM on the next spell</div>') : ''}${pl.flame_barrier ? `<div>🔥 ${spellName('fire.flame_barrier')}</div>` : ''}${pl.charnel ? `<div>⚰ ${spellName('death.charnel_ground')} (${tr('Кровь', 'Blood')} ≥ 3)</div>` : ''}${pl.eclipse ? `<div>🌑 ${spellName('death.eclipse')} (${tr('Кровь', 'Blood')} ≥ 4)</div>` : ''}${pl.cheap_raise ? tr('<div>⚰ Поднять мёртвого: только AP</div>', '<div>⚰ Raise Dead: AP only</div>') : ''}${pl.sanctuary ? `<div>⛨ ${spellName('light.sanctuary')}: ${tr('+2 DEF союзникам в зоне', '+2 DEF to allies in the area')} (${pl.sanctuary})</div>` : ''}
+    <div class="section mana-sec"><h4>${tr('Мана', 'Mana')}</h4>
       <div class="mana">IM ${COLORS.map((c, i) => `<span class="pip im ${c}">${pl.im[i]}</span>`).join('')}</div>
       <div class="mana">PM ${COLORS.map((c, i) => `<span class="pip pm ${c}">${pl.pm[i]}</span>`).join('')}
-        ${pl.pm_locked.some(Boolean) ? ' занято ' + COLORS.map((c, i) => pl.pm_locked[i] ? `<span class="pip pm ${c} lock">${pl.pm_locked[i]}</span>` : '').join('') : ''}
-        ${pl.unlocked_pm ? ' (открыта)' : ''}</div>
+        ${pl.pm_locked.some(Boolean) ? tr(' занято ', ' locked ') + COLORS.map((c, i) => pl.pm_locked[i] ? `<span class="pip pm ${c} lock">${pl.pm_locked[i]}</span>` : '').join('') : ''}
+        ${pl.unlocked_pm ? tr(' (открыта)', ' (unlocked)') : ''}</div>
     </div>
-    <div class="section"><div class="stat"><span>Колода / рука / сброс</span><b>${pl.deck} / ${pl.hand.length} / <a href="#" data-discard="${p}">${pl.discard.length}</a></b></div>
-      <div class="stat"><span>Юнитов на поле</span><b>${units}</b></div></div>`;
+    <div class="section"><div class="stat"><span>${tr('Колода / рука / сброс', 'Deck / hand / discard')}</span><b>${pl.deck} / ${pl.hand.length} / <a href="#" data-discard="${p}">${pl.discard.length}</a></b></div>
+      <div class="stat"><span>${tr('Юнитов на поле', 'Units on the board')}</span><b>${units}</b></div></div>`;
   const leaderActs = act && S.phase === PH.Leader && pl.leader_alive && !S.chain.length;
-  if (pl.enchants.length) html += `<div class="section ench-sec"><h4>Чары на столе</h4><div class="ench" id="ench${p}"></div></div>`;
-  if (leaderActs && !strip()) html += `<div class="section"><h4>Действия Лидера</h4><div class="actions" id="acts${p}"></div></div>`;
-  if (p !== S.active) html += `<div class="section"><h4>Рука (открытая)</h4><div class="mini" id="mini${p}"></div></div>`;
+  if (pl.enchants.length) html += `<div class="section ench-sec"><h4>${tr('Чары на столе', 'Enchantments on the table')}</h4><div class="ench" id="ench${p}"></div></div>`;
+  if (leaderActs && !strip()) html += `<div class="section"><h4>${tr('Действия Лидера', 'Leader actions')}</h4><div class="actions" id="acts${p}"></div></div>`;
+  if (p !== S.active) html += `<div class="section"><h4>${tr('Рука (открытая)', 'Hand (open)')}</h4><div class="mini" id="mini${p}"></div></div>`;
   if (strip()) html += '<div class="more">▾</div>';
   el.innerHTML = html;
   el.querySelector('[data-discard]').onclick = e => { e.preventDefault(); e.stopPropagation(); showDiscard(p); };
@@ -1094,7 +1121,7 @@ function renderPanel(p) {
       b.innerHTML = `<span class="ic">${icon}</span><span class="cap">${esc(short)}</span>`;
       b.onmouseenter = () => { $('detail').innerHTML = `<h3>${icon} ${esc(label)}</h3>`; };
       // Unavailable actions stay tappable and say what they are, since a phone has no hover tooltip.
-      b.onclick = ok && fn ? fn : () => toast(label + ' — сейчас недоступно');
+      b.onclick = ok && fn ? fn : () => toast(label + tr(' — сейчас недоступно', ' — not available now'));
       acts.appendChild(b);
     }
   }
@@ -1148,7 +1175,7 @@ function renderHand() {
 }
 
 function showDiscard(p) {
-  openModal(`Сброс: ${PNAME[p]}`, body => {
+  openModal(tr(`Сброс: ${PNAME[p]}`, `Discard: ${PNAME[p]}`), body => {
     const w = document.createElement('div'); w.className = 'cards small';
     for (const r of S.players[p].discard) w.appendChild(cardEl(r, { small: true }));
     body.appendChild(w);
@@ -1370,36 +1397,36 @@ function drawStandee(x, y, r, it, hl, sp, face, ready) {
 // ---- event log ----
 function logEvents(evs, before) {
   const unitN = (st, i) => { const u = st?.units[i] ?? S.units[i]; return u ? unitName(u) : '?'; };
-  const who = (p, a, st) => a === 0xfe ? LEADER[p] : a === 0xff ? `город (${PNAME[p]})` : unitN(st, a);
+  const who = (p, a, st) => a === 0xfe ? LEADER[p] : a === 0xff ? cityName(p) : unitN(st, a);
   for (const [t, p, a, b, v] of evs) {
     let line = null, cls = '';
     switch (t) {
-    case 0: line = `— Ход ${v}: ${PNAME[p]} —`; cls = 'turn'; break;
-    case 1: line = `${PNAME[p]}: доход +${v} IM`; break;
-    case 3: line = `${PNAME[p]}: добыта ${COLOR_RU[a]} PM`; break;
-    case 5: line = `${PNAME[p]}: призван ${unitN(S, a)}`; break;
-    case 7: line = `${unitN(S, a)} атакует`; break;
-    case 8: line = `${who(p, a, S)} получает ${v} урона`; break;
-    case 9: line = `${unitN(S, a)} погибает`; break;
-    case 10: line = v === 1 ? `${unitN(S, a)} оттеснён Натиском Сурта` : `${unitN(S, a)} отступает`; break;
-    case 11: line = `${LEADER[p]} погибает!`; break;
-    case 12: line = `Город (${PNAME[p]}) разрушен!`; break;
-    case 13: line = `ПОБЕДА: ${PNAME[p]}`; cls = 'turn'; break;
-    case 14: line = `${PNAME[p]}: заклинание ${nameOf(spellCard(v))}`; break;
-    case 16: line = `${who(p, a, S)} лечится на ${v}`; break;
-    case 17: line = v > 0 ? `${PNAME[p]}: +${v} Крови` : `${PNAME[p]}: потрачено ${-v} Крови`; break;
-    case 19: line = `Гекс перекрашен: ${COLOR_RU[b]}`; break;
-    case 18: line = b === 5 ? `${unitN(S, a)}: дебафф снят` : b === 11 ? `${unitN(S, a)} под Чудом веры`
-      : b === 12 ? `${unitN(S, a)} очарован (3 хода)` : b === 13 ? `${unitN(S, a)}: чары спали`
-      : b === 14 ? `${unitN(S, a)} восстаёт из пепла` : b === 15 ? `${LEADER[p]}: сработал Огненный барьер`
-      : b === 16 ? `${unitN(S, a)}: ${spellName('death.grave_tether')} возвращает урон` : b === 17 ? `${unitN(S, a)}: приговор исполнен`
-      : b === 18 ? `${unitN(S, a)} приговорён` : b === 19 ? `${unitN(S, a)}: ${spellName('nature.barkskin')} поглощает урон`
-      : b === 20 ? `${unitN(S, a)}: ${spellName('nature.symbiosis')} — урон пополам` : b === 21 ? `${unitN(S, a)}: ${spellName('light.retribution')}` : null; break;
-    case 21: line = a === 0xff ? `${PNAME[p]}: действие сорвалось (цель больше недоступна)` : `Щит заклинаний поглотил заклинание`; break;
-    case 23: line = `⚡ ${PNAME[p]} может ответить`; cls = 'chain'; break;
-    case 24: line = a === 1 ? `${PNAME[p]}: ответ — ${unitN(S, b)}` : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
-    case 25: line = `Цепь разрешена (${a})`; cls = 'chain'; break;
-    case 22: line = a === 0xff ? `${unitN(S, b)}: способность` : `${LEADER[p]}: способность`; break;
+    case 0: line = tr(`— Ход ${v}: ${PNAME[p]} —`, `— Turn ${v}: ${PNAME[p]} —`); cls = 'turn'; break;
+    case 1: line = tr(`${PNAME[p]}: доход +${v} IM`, `${PNAME[p]}: income +${v} IM`); break;
+    case 3: line = tr(`${PNAME[p]}: добыта ${COLOR_NAME[a]} PM`, `${PNAME[p]}: mined ${COLOR_NAME[a]} PM`); break;
+    case 5: line = tr(`${PNAME[p]}: призыв — ${unitN(S, a)}`, `${PNAME[p]}: summoned ${unitN(S, a)}`); break;
+    case 7: line = tr(`${unitN(S, a)} атакует`, `${unitN(S, a)} attacks`); break;
+    case 8: line = tr(`${who(p, a, S)} получает ${v} урона`, `${who(p, a, S)} takes ${v} damage`); break;
+    case 9: line = tr(`${unitN(S, a)} погибает`, `${unitN(S, a)} dies`); break;
+    case 10: line = v === 1 ? tr(`Натиск Сурта оттесняет: ${unitN(S, a)}`, `${unitN(S, a)} is pushed out by Surtr's Onslaught`) : tr(`${unitN(S, a)} отступает`, `${unitN(S, a)} steps back`); break;
+    case 11: line = tr(`${LEADER[p]} погибает!`, `${LEADER[p]} dies!`); break;
+    case 12: line = tr(`Столица разрушена: ${cityName(p)}!`, `Capital destroyed: ${cityName(p)}!`); break;
+    case 13: line = tr(`ПОБЕДА: ${PNAME[p]}`, `VICTORY: ${PNAME[p]}`); cls = 'turn'; break;
+    case 14: line = tr(`${PNAME[p]}: заклинание ${nameOf(spellCard(v))}`, `${PNAME[p]}: spell ${nameOf(spellCard(v))}`); break;
+    case 16: line = tr(`${who(p, a, S)} лечится на ${v}`, `${who(p, a, S)} heals ${v}`); break;
+    case 17: line = v > 0 ? tr(`${PNAME[p]}: +${v} Крови`, `${PNAME[p]}: +${v} Blood`) : tr(`${PNAME[p]}: потрачено ${-v} Крови`, `${PNAME[p]}: ${-v} Blood spent`); break;
+    case 19: line = tr(`Гекс перекрашен: ${COLOR_NAME[b]}`, `Hex recoloured: ${COLOR_NAME[b]}`); break;
+    case 18: line = b === 5 ? tr(`${unitN(S, a)}: дебафф снят`, `${unitN(S, a)}: debuff removed`) : b === 11 ? `${unitN(S, a)}: ${spellName('light.miracle_of_faith')}`
+      : b === 12 ? tr(`${unitN(S, a)}: очарование (3 хода)`, `${unitN(S, a)} is charmed (3 turns)`) : b === 13 ? tr(`${unitN(S, a)}: чары спали`, `${unitN(S, a)}: the charm is gone`)
+      : b === 14 ? tr(`${unitN(S, a)} восстаёт из пепла`, `${unitN(S, a)} rises from the ashes`) : b === 15 ? `${LEADER[p]}: ${spellName('fire.flame_barrier')}`
+      : b === 16 ? `${unitN(S, a)}: ${spellName('death.grave_tether')} ${tr('возвращает урон', 'sends the damage back')}` : b === 17 ? tr(`${unitN(S, a)}: приговор исполнен`, `${unitN(S, a)}: the sentence is carried out`)
+      : b === 18 ? `${unitN(S, a)}: ${spellName('death.death_sentence')}` : b === 19 ? `${unitN(S, a)}: ${spellName('nature.barkskin')} ${tr('поглощает урон', 'absorbs the damage')}`
+      : b === 20 ? `${unitN(S, a)}: ${spellName('nature.symbiosis')} — ${tr('урон пополам', 'damage split')}` : b === 21 ? `${unitN(S, a)}: ${spellName('light.retribution')}` : null; break;
+    case 21: line = a === 0xff ? tr(`${PNAME[p]}: действие сорвалось (цель больше недоступна)`, `${PNAME[p]}: the action fizzled (the target is gone)`) : `${spellName('neutral.spell_shield')}: ${tr('заклинание поглощено', 'the spell is absorbed')}`; break;
+    case 23: line = `⚡ ${tr('Можно ответить', 'May answer')}: ${PNAME[p]}`; cls = 'chain'; break;
+    case 24: line = a === 1 ? tr(`${PNAME[p]}: ответ — ${unitN(S, b)}`, `${PNAME[p]}: answer — ${unitN(S, b)}`) : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
+    case 25: line = tr(`Цепь разрешена (${a})`, `Chain resolved (${a})`); cls = 'chain'; break;
+    case 22: line = a === 0xff ? tr(`${unitN(S, b)}: способность`, `${unitN(S, b)}: ability`) : tr(`${LEADER[p]}: способность`, `${LEADER[p]}: ability`); break;
     }
     if (!line) continue;
     const d = document.createElement('div'); d.textContent = line; if (cls) d.className = cls;
@@ -1443,8 +1470,8 @@ function draft(resume) {
         picks.push(k); if (picks.length === DRAFT_ORDER.length) finish(); else render();
       }, 400);
     $('draft-status').innerHTML = turn < DRAFT_ORDER.length
-      ? `Драфт нейтральных заклинаний, пик ${turn + 1}/8: выбирает <b class="p${DRAFT_ORDER[turn]}">${PNAME[DRAFT_ORDER[turn]]}</b>`
-      : 'Драфт завершён';
+      ? `${tr('Драфт нейтральных заклинаний, пик', 'Neutral spell draft, pick')} ${turn + 1}/8: <b class="p${DRAFT_ORDER[turn]}">${PNAME[DRAFT_ORDER[turn]]}</b>`
+      : tr('Драфт завершён', 'The draft is over');
     for (let p = 0; p < 2; p++) {
       const box = $('draft-p' + p); box.innerHTML = '';
       picks.forEach((k, i) => { if (DRAFT_ORDER[i] === p) box.appendChild(cardEl(spellRef(k), { small: true })); });
@@ -1500,7 +1527,7 @@ function deckBuilder(p, faction, drafted, done, title = '') {
   // Shown along the tempo curve (tools/spell_order.py); the mask bits keep the pool's own order.
   const byOrder = (a, b) => CARDS.spells[a[0].index].order - CARDS.spells[b[0].index].order;
   const render = () => {
-    $('deck-who').innerHTML = `<b class="p${p}">Игрок ${p + 1}</b> — ${FACT[faction].name_en}${title}`;
+    $('deck-who').innerHTML = `<b class="p${p}">${tr('Игрок', 'Player')} ${p + 1}</b> — ${FACT[faction].name}${title}`;
     const body = $('deck-body'); body.innerHTML = '';
     const group = (label, cards, tag = 'h4') => {
       const h = document.createElement(tag); h.innerHTML = label; body.appendChild(h);
@@ -1519,20 +1546,20 @@ function deckBuilder(p, faction, drafted, done, title = '') {
     DECK_SLOTS.forEach((slot, i) => {
       const idx = units[i], card = CARDS.units[idx], m = u >>> 5 * i & 31;
       const n = card.profiles.length;
-      group(`${SLOT_RU[slot]}: <b>${nbits(m)}/${n}</b>`, card.profiles.map((_, c) =>
+      group(`${SLOT_NAME[slot]}: <b>${nbits(m)}/${n}</b>`, card.profiles.map((_, c) =>
         [{ kind: 1, index: idx, copy: c }, m >> c & 1, () => { u ^= 1 << (5 * i + c); }]));
     });
     const spells = pool.map((sp, j) => [{ kind: 2, index: sp, copy: 0 }, s >> j & 1, () => { s ^= 1 << j; }]).sort(byOrder);
-    group(`Заклинания фракции: <b>${nbits(s)}/8</b>`, []);
+    group(tr(`Заклинания фракции: <b>${nbits(s)}/8</b>`, `Faction spells: <b>${nbits(s)}/8</b>`), []);
     CAT.spell_tiers.forEach((t, i) => {
       const cards = spells.filter(([ref]) => CARDS.spells[ref.index].tempo === i);
       if (cards.length) group(`${t.name} <small>${t.mana}</small> · <b>${cards.filter(c => c[1]).length}</b>`, cards, 'h5');
     });
-    group(`Нейтральные из драфта: <b>${nbits(k & drafted)}/4</b>`, NEUTRALS.map((_, j) => j).filter(j => drafted >> j & 1).map(j =>
+    group(tr(`Нейтральные из драфта: <b>${nbits(k & drafted)}/4</b>`, `Drafted neutrals: <b>${nbits(k & drafted)}/4</b>`), NEUTRALS.map((_, j) => j).filter(j => drafted >> j & 1).map(j =>
       [spellRef(j), k >> j & 1, () => { k ^= 1 << j; }]).sort(byOrder));
     const n = size();
-    $('deck-status').innerHTML = n < 0 ? '<b class="bad">Превышен лимит</b>'
-      : n === 30 ? 'Колода: <b>30/30</b> — готово' : `Колода: <b class="bad">${n}/30</b>`;
+    $('deck-status').innerHTML = n < 0 ? tr('<b class="bad">Превышен лимит</b>', '<b class="bad">Over the limit</b>')
+      : n === 30 ? tr('Колода: <b>30/30</b> — готово', 'Deck: <b>30/30</b> — ready') : tr(`Колода: <b class="bad">${n}/30</b>`, `Deck: <b class="bad">${n}/30</b>`);
     $('deck-done').disabled = n !== 30;
   };
   $('deck-default').onclick = () => done({ u: 0, s: 0, k: 0 });
@@ -1627,14 +1654,14 @@ canvas.addEventListener('mousemove', e => {
 $('btn-next').onclick = () => doCmd({ type: S.chain.length ? T.Pass : T.EndPhase });
 $('btn-undo').onclick = undo;
 $('btn-new').onclick = () => {
-  if (net.on) { if (confirm('Выйти из сетевой игры?')) location.href = location.pathname; return; }
-  if (S?.phase === PH.GameOver || confirm('Начать новую игру? Текущая будет потеряна.')) { localStorage.removeItem('hexduel.save'); draft(null); }
+  if (net.on) { if (confirm(tr('Выйти из сетевой игры?', 'Leave the online game?'))) location.href = location.pathname; return; }
+  if (S?.phase === PH.GameOver || confirm(tr('Начать новую игру? Текущая будет потеряна.', 'Start a new game? The current one will be lost.'))) { localStorage.removeItem('hexduel.save'); draft(null); }
 };
 $('v-board').onclick = () => $('victory').classList.add('hidden');
 $('v-new').onclick = () => { $('victory').classList.add('hidden'); $('btn-new').click(); };
 $('btn-sound').onclick = () => { sfx.on = !sfx.on; renderSound(); if (sfx.on) setTimeout(() => sfx.play('coin'), 50); };
 renderSound();
-$('btn-help').onclick = () => openModal('Как играть', b => { b.textContent = HELP; });
+$('btn-help').onclick = () => openModal(tr('Как играть', 'How to play'), b => { b.textContent = HELP; });
 $('prompt-cancel').onclick = () => setMode(null);
 $('modal-close').onclick = closeModal;
 window.addEventListener('resize', draw);
@@ -1654,22 +1681,35 @@ function undo() {
   while (save.log.length && save.log[save.log.length - 1].ai) { if (!M._hd_undo()) break; save.log.pop(); }
   if (!M._hd_undo()) { persist(); refresh(); setMode(null); return; }
   save.log.pop(); persist(); refresh(); setMode(null);
-  logEl.appendChild(Object.assign(document.createElement('div'), { textContent: '(отменено)' }));
+  logEl.appendChild(Object.assign(document.createElement('div'), { textContent: tr('(отменено)', '(undone)') }));
 }
 
-const HELP = `Хотсит: оба игрока за одним экраном, руки открыты. Галочка «компьютер» на экране драфта отдаёт сторону ИИ (жадный: пробует все допустимые команды в ядре и берёт ту, после которой позиция оценивается лучше). Отмена против компьютера откатывает и его ходы до вашего последнего действия.
-Фракции (Unquenched — Огонь, Darkborn — Смерть, Wildgrown — Лес, Sunchosen — Свет) выбираются на экране драфта.
-По сети: «Играть по сети» на экране драфта создаёт комнату с выбранными фракциями; вы — игрок 1, соперник — игрок 2. Отправьте ему ссылку из зелёной полосы. Нейтральные раздаются случайно. В зелёной полосе видно, что сейчас делает соперник; состояние сверяется каждые 3 секунды. Перезагрузка страницы у любого из игроков продолжает ту же партию. Отмена хода по сети выключена.
+const HELP = tr(`Хотсит: оба игрока за одним экраном, руки открыты. Галочка «компьютер» на экране драфта отдаёт сторону ИИ (жадный: пробует все допустимые команды в ядре и берёт ту, после которой позиция оценивается лучше). Отмена против компьютера откатывает и его ходы до вашего последнего действия.
+Фракции (${PLAYABLE.map(f => FACT[f].name).join(', ')}) выбираются на экране драфта.
+По сети: «Играть по сети» на экране драфта создаёт комнату с выбранными фракциями; вы — игрок 1, соперник — игрок 2. Отправьте ему ссылку из зелёной полосы. Нейтральные разбираются драфтом по очереди. В зелёной полосе видно, что сейчас делает соперник; состояние сверяется каждые 3 секунды. Перезагрузка страницы у любого из игроков продолжает ту же партию. Отмена хода по сети выключена.
 
 Поле: колесо мыши или кнопки +/−/⟲ внизу поля (клавиши +/−/0) — зум; перетаскивание приближенного поля — сдвиг.
 
-Фаза Лидера: кликните карту в руке, чтобы призвать юнита или сыграть заклинание; подсвеченные гексы и фишки — допустимые цели. Кнопки слева/справа: добыча, ритуал, алхимия, Unlock PM, способности Лидера. Клик по своему Лидеру — перемещение.
+Фаза Лидера: кликните карту в руке, чтобы призвать юнита или сыграть заклинание; подсвеченные гексы и фишки — допустимые цели. Кнопки слева/справа: добыча, ритуал, алхимия, «Открыть PM», способности Лидера. Клик по своему Лидеру — перемещение.
 Фаза движения: кликните своего юнита, затем подсвеченный гекс. Способности юнитов — кнопка в полосе подсказки после клика по юниту.
-Фаза боя: кликните своего юнита, затем подсвеченную цель (юнит, Лидер или город).
-«Дальше» переключает фазы; после боя ход переходит сопернику.
+Фаза боя: кликните своего юнита, затем подсвеченную цель (юнит, Лидер или столица).
+Кнопка со стрелкой ▶ переключает фазы; после боя ход переходит сопернику.
 
-Фишка: ATK/HP. Тусклая — уже атаковала или призвана в этот ход. 🔥 токены Огня, 🩸 Кровь, ☠ Метка Смерти, ◈ Щит заклинаний, ✚ Благословение, ⛓🛡☀✟ спелы-триггеры, 🌿 корни, 💫 оглушение. Голубой зелёный гекс — Река/Озеро. Белый ромб на гексе — источник маны, 🔥 в углу — Огненная ловушка.
-Ctrl+Z — отменить последнее действие. Игра сохраняется в браузере.`;
+Фишка: ATK/HP. Тусклая — уже атаковала или призвана в этот ход. 🔥 токены Огня, 🩸 Кровь, ☠ Метка Смерти, ◈ Щит заклинаний, ✚ Благословение, ⛓🛡☀✟ спелы-триггеры, 🌿 корни, 💫 оглушение. Голубой гекс — Река/Озеро. Белый ромб на гексе — источник маны, 🔥 в углу — Огненная ловушка.
+Ctrl+Z — отменить последнее действие. Игра сохраняется в браузере.`,
+`Hotseat: both players share one screen, hands are open. The "computer" checkbox on the draft screen hands a side to the AI (greedy: it tries every legal command in the core and takes the one after which the position is rated best). Undo against the computer also takes back its moves, up to your last action.
+Factions (${PLAYABLE.map(f => FACT[f].name).join(', ')}) are chosen on the draft screen.
+Online: "Play online" on the draft screen creates a room with the chosen factions; you are player 1, the opponent is player 2. Send them the link from the green bar. Neutrals are drafted in turn. The green bar shows what the opponent is doing; the state is checked every 3 seconds. Reloading the page on either side continues the same game. Undo is off online.
+
+Board: mouse wheel or the +/−/⟲ buttons below the board (keys +/−/0) zoom; drag a zoomed board to move it.
+
+Leader phase: click a card in hand to summon a unit or cast a spell; highlighted hexes and tokens are valid targets. Buttons at the sides: mining, ritual, alchemy, Unlock PM, the Leader's abilities. Click your Leader to move.
+Movement phase: click your unit, then a highlighted hex. Unit abilities are a button in the hint bar after you click the unit.
+Combat phase: click your unit, then a highlighted target (a unit, a Leader or the capital).
+The button with the arrow ▶ moves to the next phase; after combat the turn passes to the opponent.
+
+Token: ATK/HP. Dim: has already attacked or was summoned this turn. 🔥 Fire tokens, 🩸 Blood, ☠ Mark of Death, ◈ Spell Shield, ✚ Blessing, ⛓🛡☀✟ trigger spells, 🌿 Root, 💫 Stun. A blue hex is a River/Lake. A white diamond on a hex is a mana source, 🔥 in the corner is a Cinder Trap.
+Ctrl+Z undoes the last action. The game is saved in the browser.`);
 
 // debugging / automated checks
 window.hexduel = { ai: AI, actable, score: c => M._hd_score(...cmdArgs(c)), evalNow: () => M._hd_eval(), dist: (a, b) => hexDist(a, b), state: () => S, mode: () => mode, doCmd, clickHand, clickBoard, centre, tryCmd, genericChoice, payPicker, cmdArgs, view };
@@ -1707,21 +1747,21 @@ function renderNet() {
   const bar = $('netbar');
   if (!net.on) { bar.classList.add('hidden'); return; }
   bar.classList.remove('hidden');
-  const side = net.me >= 0 ? `вы — <b class="p${net.me}">${PNAME[net.me]}</b>` : '';
+  const side = net.me >= 0 ? tr(`вы — <b class="p${net.me}">${PNAME[net.me]}</b>`, `you are <b class="p${net.me}">${PNAME[net.me]}</b>`) : '';
   let turn = '';
   if (S && S.phase !== PH.GameOver) {
-    if (S.active === net.me) turn = ' · <b>ваш ход</b>';
+    if (S.active === net.me) turn = tr(' · <b>ваш ход</b>', ' · <b>your turn</b>');
     else {
-      const o = net.me ^ 1, what = net.act || `фаза: ${PHASE_RU[S.phase]}`;
-      turn = ` · <span class="spin"></span> <span class="act"><b class="p${o}">${PNAME[o]}</b> ходит — ${esc(what)}</span>`;
+      const o = net.me ^ 1, what = net.act || tr(`фаза: ${PHASE_NAME[S.phase]}`, `phase: ${PHASE_NAME[S.phase]}`);
+      turn = ` · <span class="spin"></span> <span class="act"><b class="p${o}">${PNAME[o]}</b> — ${esc(what)}</span>`;
     }
   }
   const silent = net.conn?.open && net.seen && Date.now() - net.seen > SILENT_MS
-    ? ` · <b class="bad">соперник не отвечает ${Math.round((Date.now() - net.seen) / 1000)} с</b>` : '';
-  bar.innerHTML = `Онлайн: ${side}${turn} · ${net.status}${silent}${net.desync ? ' · <b class="bad">рассинхрон, пересинхронизация…</b>' : ''}`;
+    ? ` · <b class="bad">${tr('соперник не отвечает', 'the opponent is silent for')} ${Math.round((Date.now() - net.seen) / 1000)} ${tr('с', 's')}</b>` : '';
+  bar.innerHTML = `${tr('Онлайн', 'Online')}: ${side}${turn} · ${net.status}${silent}${net.desync ? tr(' · <b class="bad">рассинхрон, пересинхронизация…</b>', ' · <b class="bad">out of sync, resyncing…</b>') : ''}`;
   if (net.host) {
-    const b = Object.assign(document.createElement('button'), { textContent: 'Скопировать ссылку для соперника' });
-    b.onclick = () => navigator.clipboard?.writeText(roomLink()).then(() => toast('Ссылка скопирована'), () => prompt('Ссылка:', roomLink()));
+    const b = Object.assign(document.createElement('button'), { textContent: tr('Скопировать ссылку для соперника', 'Copy the link for your opponent') });
+    b.onclick = () => navigator.clipboard?.writeText(roomLink()).then(() => toast(tr('Ссылка скопирована', 'Link copied')), () => prompt(tr('Ссылка:', 'Link:'), roomLink()));
     bar.append(' ', b);
   }
 }
@@ -1730,11 +1770,11 @@ function attach(conn) {
   if (net.conn && net.conn !== conn) net.conn.close();
   net.conn = conn;
   conn.on('open', () => {
-    setNetStatus('соперник подключён');
+    setNetStatus(tr('соперник подключён', 'opponent connected'));
     if (net.host) conn.send(lobby ? { t: 'lobby', L: lobby } : syncMsg());
   });
   conn.on('data', onNetData);
-  conn.on('close', () => { if (net.conn === conn) { net.conn = null; setNetStatus(net.host ? 'соперник отключился, ждём' : 'связь потеряна, переподключение…'); if (!net.host) setTimeout(guestConnect, 2000); } });
+  conn.on('close', () => { if (net.conn === conn) { net.conn = null; setNetStatus(net.host ? tr('соперник отключился, ждём', 'the opponent disconnected, waiting') : tr('связь потеряна, переподключение…', 'connection lost, reconnecting…')); if (!net.host) setTimeout(guestConnect, 2000); } });
   conn.on('error', e => console.warn('conn', e));
 }
 
@@ -1749,7 +1789,7 @@ function onNetData(m) {
     return;
   }
   if (m.t === 'resync' && net.host) { netSend(syncMsg()); return; }
-  if (m.t === 'act') { net.act = m.a || ''; renderNet(); return; }
+  if (m.t === 'act') { net.act = (m.l ?? 'ru') === LANG ? m.a || '' : ''; renderNet(); return; }
   if (m.t === 'chk') {                                    // periodic state check
     if (!S || lobby || !save) return;
     if (m.n === save.log.length) { net.lag = 0; if (m.h !== stateHash()) desync(); else if (net.desync) { net.desync = false; renderNet(); } }
@@ -1784,11 +1824,12 @@ setInterval(() => {
   if (net.conn?.open && save && !lobby) netSend({ t: 'chk', n: save.log.length, h: stateHash() });
   renderNet();
 }, CHECK_MS);
-// What the local player is doing (the prompt of the current mode), for the opponent's status line.
+// What the local player is doing (the prompt of the current mode), for the opponent's status line. A prompt in the
+// other language is not shown there, only the phase.
 function netActivity(m) {
   if (!net.on || !S || S.active !== net.me) return;
   const a = m?.prompt ?? '';
-  if (a !== net.sentAct) { net.sentAct = a; netSend({ t: 'act', a }); }
+  if (a !== net.sentAct) { net.sentAct = a; netSend({ t: 'act', a, l: LANG }); }
 }
 
 function netHost(room) {
@@ -1807,15 +1848,15 @@ function netHost(room) {
   else startGame(game);
   const open = () => {
     net.peer = new Peer(PEER_PREFIX + room, peerOptions());
-    net.peer.on('open', () => setNetStatus('ждём соперника: отправьте ему ссылку'));
+    net.peer.on('open', () => setNetStatus(tr('ждём соперника: отправьте ему ссылку', 'waiting for the opponent: send them the link')));
     net.peer.on('connection', attach);
     net.peer.on('disconnected', () => net.peer.reconnect());
     net.peer.on('error', e => {
-      setNetStatus('ошибка сети: ' + (e.type || e));
+      setNetStatus(tr('ошибка сети: ', 'network error: ') + (e.type || e));
       if (e.type === 'unavailable-id') { net.peer.destroy(); setTimeout(open, 3000); }   // old session still holds the id
     });
   };
-  setNetStatus('подключение к брокеру…');
+  setNetStatus(tr('подключение к брокеру…', 'connecting to the broker…'));
   open();
 }
 
@@ -1827,12 +1868,12 @@ function netJoin(room) {
   net.on = true; net.host = false; net.me = 1; net.room = room;
   save = null;
   renderLobby();
-  setNetStatus('подключение…');
+  setNetStatus(tr('подключение…', 'connecting…'));
   net.peer = new Peer(peerOptions());
   net.peer.on('open', guestConnect);
   net.peer.on('disconnected', () => net.peer.reconnect());
   net.peer.on('error', e => {
-    setNetStatus(e.type === 'peer-unavailable' ? 'хозяин комнаты не в сети, повтор…' : 'ошибка сети: ' + (e.type || e));
+    setNetStatus(e.type === 'peer-unavailable' ? tr('хозяин комнаты не в сети, повтор…', 'the host is offline, retrying…') : tr('ошибка сети: ', 'network error: ') + (e.type || e));
     if (e.type === 'peer-unavailable') setTimeout(guestConnect, 3000);
   });
 }
@@ -1877,7 +1918,7 @@ function renderLobby() {
     const me = net.me, L = lobby;
     if (L.d[me]) {
       show('draft');
-      $('draft-status').innerHTML = `Сетевая игра, вы — игрок ${me + 1} · <span class="spin"></span> ждём колоду соперника…`;
+      $('draft-status').innerHTML = tr(`Сетевая игра, вы — игрок ${me + 1} · <span class="spin"></span> ждём колоду соперника…`, `Online game, you are player ${me + 1} · <span class="spin"></span> waiting for the opponent's deck…`);
       $('draft-pool').innerHTML = '';
       return;
     }
@@ -1889,7 +1930,7 @@ function renderLobby() {
       if (net.host) return lobbyDeck(0, d);
       if (lobby) lobby.d[me] = d;                       // guest: wait at once; the host's copy is the truth
       netSend({ t: 'deck', d }); renderLobby();
-    }, ' · сетевая игра');
+    }, tr(' · сетевая игра', ' · online game'));
     return;
   }
   deckOpen = false;
@@ -1898,9 +1939,9 @@ function renderLobby() {
   for (let p = 0; p < 2; p++) $('ai' + p).parentElement.classList.add('hidden');
   const L = lobby, me = net.me, peer = net.conn?.open;
   const spin = t => `<span class="spin"></span> ${t}`;
-  const copy = net.host ? ` <button id="lobby-copy">Скопировать ссылку для соперника</button>` : '';
+  const copy = net.host ? ` <button id="lobby-copy">${tr('Скопировать ссылку для соперника', 'Copy the link for your opponent')}</button>` : '';
   if (!L) {
-    $('draft-status').innerHTML = `Сетевая игра · ${spin(esc(net.status || 'подключение…'))}`;
+    $('draft-status').innerHTML = `${tr('Сетевая игра', 'Online game')} · ${spin(esc(net.status || tr('подключение…', 'connecting…')))}`;
     for (let p = 0; p < 2; p++) { $('fac' + p).innerHTML = ''; $('fac' + p).disabled = true; $('draft-p' + p).innerHTML = ''; }
     $('draft-pool').innerHTML = '';
     return;
@@ -1910,20 +1951,20 @@ function renderLobby() {
   let status;
   if (L.stage === 'faction')
     status = me === 0
-      ? (peer ? spin('соперник выбирает фракцию…') : spin('ждём соперника: отправьте ему ссылку') + copy)
-      : 'Выберите свою фракцию и нажмите «Готово» <button id="lobby-ready">Готово</button>';
+      ? (peer ? spin(tr('соперник выбирает фракцию…', 'the opponent is choosing a faction…')) : spin(tr('ждём соперника: отправьте ему ссылку', 'waiting for the opponent: send them the link')) + copy)
+      : tr('Выберите свою фракцию и нажмите «Готово» <button id="lobby-ready">Готово</button>', 'Choose your faction and press Ready <button id="lobby-ready">Ready</button>');
   else
-    status = `Драфт нейтральных, пик ${turn + 1}/${DRAFT_ORDER.length}: ` +
-      (picker === me ? '<b>выбираете вы</b>' : spin(`выбирает <b class="p${picker}">${PNAME[picker]}</b>…`)) +
-      (peer ? '' : ' · <b class="bad">соперник не в сети</b>');
-  $('draft-status').innerHTML = `Сетевая игра, вы — игрок ${me + 1} · ${status}`;
+    status = tr(`Драфт нейтральных, пик ${turn + 1}/${DRAFT_ORDER.length}: `, `Neutral draft, pick ${turn + 1}/${DRAFT_ORDER.length}: `) +
+      (picker === me ? tr('<b>выбираете вы</b>', '<b>your pick</b>') : spin(`<b class="p${picker}">${PNAME[picker]}</b>…`)) +
+      (peer ? '' : tr(' · <b class="bad">соперник не в сети</b>', ' · <b class="bad">the opponent is offline</b>'));
+  $('draft-status').innerHTML = tr(`Сетевая игра, вы — игрок ${me + 1} · ${status}`, `Online game, you are player ${me + 1} · ${status}`);
   $('lobby-copy')?.addEventListener('click', () =>
-    navigator.clipboard?.writeText(roomLink()).then(() => toast('Ссылка скопирована'), () => prompt('Ссылка:', roomLink())));
+    navigator.clipboard?.writeText(roomLink()).then(() => toast(tr('Ссылка скопирована', 'Link copied')), () => prompt(tr('Ссылка:', 'Link:'), roomLink())));
   for (let p = 0; p < 2; p++) {
     const sel = $('fac' + p), other = L.f[p ^ 1];
     const opts = PLAYABLE.filter(f => f !== other || p === 0);
     const cur = L.f[p] >= 0 ? L.f[p] : (sel.dataset.choice !== undefined && opts.includes(+sel.dataset.choice) ? +sel.dataset.choice : opts.find(f => f !== L.f[0]));
-    sel.innerHTML = (L.f[p] < 0 && p !== me ? '<option value="-1">выбирает…</option>' : '') +
+    sel.innerHTML = (L.f[p] < 0 && p !== me ? tr('<option value="-1">выбирает…</option>', '<option value="-1">choosing…</option>') : '') +
       opts.map(facOption).join('');
     sel.value = L.f[p] < 0 && p !== me ? -1 : cur;
     sel.disabled = !(L.stage === 'faction' && p === me && (me === 1 || L.f[1] < 0));
@@ -1962,5 +2003,9 @@ else if (params.get('host')) netHost(params.get('host'));
 else {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem('hexduel.save')); } catch { saved = null; }
-  draft(saved && saved.log ? saved : null);
+  if (!saved?.log) saved = null;
+  const resume = sessionStorage.getItem('hexduel.resume');      // set by the language button
+  sessionStorage.removeItem('hexduel.resume');
+  draft(saved);
+  if (resume && saved) startGame(saved);
 }
