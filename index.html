@@ -10,38 +10,39 @@
 <div id="build-ver">v60</div>
 <div id="draft" class="screen hidden">
   <header>
-    <h1>Hex Duel <small>прототип: 4 фракции</small></h1>
+    <h1>Hex Duel <small data-en="prototype: 4 factions">прототип: 4 фракции</small></h1>
     <p id="draft-status"></p>
     <div class="row">
-      <button id="draft-random">Раздать нейтральные случайно</button>
-      <button id="draft-online">Играть по сети (создать комнату)</button>
-      <button id="draft-continue" class="hidden">Продолжить сохранённую игру</button>
-      <a class="btn" href="https://bittrine.github.io/hexduel-cards/#rules" target="_blank" rel="noopener">📖 Правила ↗</a>
-      <a class="btn" href="https://bittrine.github.io/hexduel-cards/" target="_blank" rel="noopener">Все карты ↗</a>
+      <button id="draft-random" data-en="Deal neutrals at random">Раздать нейтральные случайно</button>
+      <button id="draft-online" data-en="Play online (create a room)">Играть по сети (создать комнату)</button>
+      <button id="draft-continue" class="hidden" data-en="Continue the saved game">Продолжить сохранённую игру</button>
+      <button class="lang"></button>
+      <a class="btn" href="https://bittrine.github.io/hexduel-cards/#rules" target="_blank" rel="noopener" data-en="📖 Rules ↗">📖 Правила ↗</a>
+      <a class="btn" href="https://bittrine.github.io/hexduel-cards/" target="_blank" rel="noopener" data-en="All cards ↗">Все карты ↗</a>
     </div>
   </header>
   <div class="draft-sides">
-    <div><h3 class="p0">Игрок 1: <select id="fac0" class="fac"></select> <label class="aibox"><input type="checkbox" id="ai0"> компьютер</label></h3><div id="draft-p0" class="cards small"></div></div>
-    <div><h3 class="p1">Игрок 2: <select id="fac1" class="fac"></select> <label class="aibox"><input type="checkbox" id="ai1"> компьютер</label></h3><div id="draft-p1" class="cards small"></div></div>
+    <div><h3 class="p0"><span data-en="Player 1:">Игрок 1:</span> <select id="fac0" class="fac"></select> <label class="aibox"><input type="checkbox" id="ai0"> <span data-en="computer">компьютер</span></label></h3><div id="draft-p0" class="cards small"></div></div>
+    <div><h3 class="p1"><span data-en="Player 2:">Игрок 2:</span> <select id="fac1" class="fac"></select> <label class="aibox"><input type="checkbox" id="ai1"> <span data-en="computer">компьютер</span></label></h3><div id="draft-p1" class="cards small"></div></div>
   </div>
   <div class="draft-main">
     <div id="draft-pool" class="cards"></div>
-    <div id="draft-detail" class="detail">Наведите на карту или коснитесь её, чтобы прочитать текст. На тач-экране второе касание выбирает карту.</div>
+    <div id="draft-detail" class="detail" data-en="Hover or tap a card to read its text. On a touch screen the second tap picks the card.">Наведите на карту или коснитесь её, чтобы прочитать текст. На тач-экране второе касание выбирает карту.</div>
   </div>
 </div>
 
 <div id="deck" class="screen hidden">
   <header>
-    <h1>Сборка колоды <small id="deck-who"></small></h1>
+    <h1><span data-en="Deck building">Сборка колоды</span> <small id="deck-who"></small></h1>
     <p id="deck-status"></p>
     <div class="row">
-      <button id="deck-default">Стандартная колода</button>
-      <button id="deck-done" class="primary">Готово</button>
+      <button id="deck-default" data-en="Standard deck">Стандартная колода</button>
+      <button id="deck-done" class="primary" data-en="Done">Готово</button>
     </div>
   </header>
   <div class="draft-main">
     <div id="deck-body"></div>
-    <div id="deck-detail" class="detail">Нажмите на карту, чтобы взять её в колоду или убрать. Колода — ровно 30 карт: T1 DD до 5, T1 Танк до 5, T2 DD до 4, T2 Танк до 4, Зверь до 2, заклинаний фракции до 8, нейтральных из драфта до 4. Копии T2 и Зверей отличаются статами.</div>
+    <div id="deck-detail" class="detail" data-en="Click a card to take it into the deck or put it back. A deck is exactly 30 cards: T1 DD up to 5, T1 Tank up to 5, T2 DD up to 4, T2 Tank up to 4, Beast up to 2, faction spells up to 8, drafted neutrals up to 4. Copies of T2 units and Beasts differ in stats.">Нажмите на карту, чтобы взять её в колоду или убрать. Колода — ровно 30 карт: T1 DD до 5, T1 Танк до 5, T2 DD до 4, T2 Танк до 4, Зверь до 2, заклинаний фракции до 8, нейтральных из драфта до 4. Копии T2 и Зверей отличаются статами.</div>
   </div>
 </div>
 
@@ -51,20 +52,21 @@
     <span id="phases"></span>
     <span class="spacer"></span>
     <button id="btn-next" class="primary"></button>
-    <button id="btn-undo" class="ib" title="Отменить последнее действие (Ctrl+Z)">↶</button>
-    <button id="btn-new" class="ib" title="Новая игра">✚ Новая</button>
-    <button id="btn-sound" title="Звук вкл/выкл"></button>
-    <button id="btn-help" class="ib" title="Как пользоваться интерфейсом">?</button>
-    <a id="btn-cards" class="btn" href="https://bittrine.github.io/hexduel-cards/" target="_blank" rel="noopener" title="Все карты">🃏</a>
-    <a id="btn-rules" class="btn" href="https://bittrine.github.io/hexduel-cards/#rules" target="_blank" rel="noopener" title="Правила игры">📖</a>
+    <button id="btn-undo" class="ib" title="Отменить последнее действие (Ctrl+Z)" data-en-title="Undo the last action (Ctrl+Z)">↶</button>
+    <button id="btn-new" class="ib" title="Новая игра" data-en-title="New game" data-en="✚ New">✚ Новая</button>
+    <button id="btn-sound" title="Звук вкл/выкл" data-en-title="Sound on/off"></button>
+    <button class="lang ib"></button>
+    <button id="btn-help" class="ib" title="Как пользоваться интерфейсом" data-en-title="How to use the interface">?</button>
+    <a id="btn-cards" class="btn" href="https://bittrine.github.io/hexduel-cards/" target="_blank" rel="noopener" title="Все карты" data-en-title="All cards">🃏</a>
+    <a id="btn-rules" class="btn" href="https://bittrine.github.io/hexduel-cards/#rules" target="_blank" rel="noopener" title="Правила игры" data-en-title="Rules of the game">📖</a>
   </div>
   <div id="netbar" class="hidden"></div>
-  <div id="prompt" class="hidden"><span id="prompt-text"></span><span id="prompt-opts"></span><button id="prompt-cancel">Отмена (Esc)</button></div>
+  <div id="prompt" class="hidden"><span id="prompt-text"></span><span id="prompt-opts"></span><button id="prompt-cancel" data-en="Cancel (Esc)">Отмена (Esc)</button></div>
   <div id="mobacts" class="hidden"></div>
   <div id="main">
     <aside id="panel0" class="panel"></aside>
     <div id="boardwrap"><canvas id="board"></canvas><div id="toast" class="hidden"></div>
-      <div id="zoombar"><button id="zoom-in" title="Приблизить (+)">+</button><button id="zoom-out" title="Отдалить (−)">−</button><button id="zoom-reset" title="Всё поле (0)">⟲</button></div></div>
+      <div id="zoombar"><button id="zoom-in" title="Приблизить (+)" data-en-title="Zoom in (+)">+</button><button id="zoom-out" title="Отдалить (−)" data-en-title="Zoom out (−)">−</button><button id="zoom-reset" title="Всё поле (0)" data-en-title="Whole board (0)">⟲</button></div></div>
     <aside id="panel1" class="panel"></aside>
   </div>
   <div id="bottom">
@@ -77,11 +79,11 @@
 </div>
 
 <div id="victory" class="hidden"><div class="vbox"><div class="vcrown">♛</div><h2 id="v-title"></h2><p id="v-sub"></p>
-  <div class="row"><button id="v-new" class="primary">Новая игра</button><button id="v-board">Посмотреть поле</button></div></div></div>
+  <div class="row"><button id="v-new" class="primary" data-en="New game">Новая игра</button><button id="v-board" data-en="Look at the board">Посмотреть поле</button></div></div></div>
 
-<div id="modal" class="hidden"><div class="box"><h3 id="modal-title"></h3><div id="modal-body"></div><button id="modal-close">Закрыть</button></div></div>
+<div id="modal" class="hidden"><div class="box"><h3 id="modal-title"></h3><div id="modal-body"></div><button id="modal-close" data-en="Close">Закрыть</button></div></div>
 
-<noscript>Нужен JavaScript и WebAssembly.</noscript>
+<noscript>Нужен JavaScript и WebAssembly / JavaScript and WebAssembly are required.</noscript>
 <script src="vendor/peerjs.min.js"></script>
 <script type="module" src="game.js?v=v60"></script>
 </body>
