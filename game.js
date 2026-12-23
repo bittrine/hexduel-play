@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v61';
-import { makeAI } from './ai.js?v=v61';
-import { makeSFX, makeFX } from './fx.js?v=v61';
+import createHexduel from './hexduel.js?v=v62';
+import { makeAI } from './ai.js?v=v62';
+import { makeSFX, makeFX } from './fx.js?v=v62';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -36,7 +36,7 @@ const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
 // Every text there is {en, ru}: it becomes the chosen language's string right here.
-const CAT = JSON.parse(await (await fetch('catalog.json?v=v61')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
+const CAT = JSON.parse(await (await fetch('catalog.json?v=v62')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, faction: CAT.core_factions.indexOf(u.faction),
