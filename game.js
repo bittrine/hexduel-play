@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v63';
-import { makeAI } from './ai.js?v=v63';
-import { makeSFX, makeFX } from './fx.js?v=v63';
+import createHexduel from './hexduel.js?v=v64';
+import { makeAI } from './ai.js?v=v64';
+import { makeSFX, makeFX } from './fx.js?v=v64';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -36,7 +36,7 @@ const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
 // Every text there is {en, ru}: it becomes the chosen language's string right here.
-const CAT = JSON.parse(await (await fetch('catalog.json?v=v63')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
+const CAT = JSON.parse(await (await fetch('catalog.json?v=v64')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, faction: CAT.core_factions.indexOf(u.faction),
@@ -376,25 +376,28 @@ function costHtml(c) {
 }
 
 // ---- cards (DOM) ----
+let readCard = '';   // the card shown last by a tap
 function cardEl(ref, { small = false, off = false } = {}) {
   const c = cardOf(ref);
   const el = document.createElement('div');
   el.className = 'card' + (off ? ' off' : '');
-  const a = c.art;
-  let sub;
-  if (ref.kind === 1) {
-    const p = c.profiles[ref.copy]?.[0] ?? c.profiles[0][0];
-    sub = `${SLOT_NAME[c.slot]} · ❤${p.hp} ⚔${p.atk} ➜${p.speed} 🛡${p.def} ◎${p.range < 0 ? '–' : p.range}`;
-  } else {
-    sub = `${tr('Заклинание', 'Spell')}${c.range != null && c.range !== 'none' ? ' · R' + c.range : ''}${c.ap === 0 ? ' · 0 AP' : ''}`;
-  }
   const icon = (FACT[c.faction] ?? CAT.factions.find(f => f.id === 'neutral')).icon;
-  el.innerHTML = `<div class="art ${a ? '' : 'spell'}" ${a ? `style="background-image:url(${a})"` : ''}>${a ? '' : icon}
-      <div class="cost">${costHtml(c)}</div></div>
-      <div class="cap"><div class="name">${nameOf(c)}</div><div class="sub">${sub}</div></div>`;
-  // The card face is art only; its text goes to the detail panel on hover, or on tap (no hover on touch).
+  // Nothing is written over the art: the cost goes under it, the name and the text to the detail panel,
+  // on hover or on tap. Only a card without a picture carries its name.
+  el.title = nameOf(c);
+  el.innerHTML = (c.art ? `<div class="art" style="background-image:url(${c.art})"></div>`
+    : `<div class="art blank">${icon}<b>${nameOf(c)}</b></div>`) + `<div class="cost">${costHtml(c)}${ref.kind === 2 && c.ap === 0 ? '<span class="ap0">0 AP</span>' : ''}</div>`;
   el.addEventListener('mouseenter', () => detailCard(ref));
-  el.addEventListener('click', () => detailCard(ref), true);
+  el.addEventListener('click', e => {
+    detailCard(ref);
+    // Touch has no hover: in the deck builder and in dialogs the first tap reads the card, the second one picks it.
+    const key = `${ref.kind}:${ref.index}:${ref.copy}`;
+    if (lastPointer !== 'mouse' && readCard !== key && el.closest('#deck, #modal')) {
+      for (const o of document.querySelectorAll('.card.read')) o.classList.remove('read');
+      el.classList.add('read'); e.stopImmediatePropagation();
+    }
+    readCard = key;
+  }, true);
   return el;
 }
 function esc(s) { return (s || '').replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]); }
@@ -1182,7 +1185,7 @@ function showDiscard(p) {
   });
 }
 function openModal(title, fill) {
-  $('modal-title').textContent = title; const b = $('modal-body'); b.innerHTML = ''; fill(b); $('modal').classList.remove('hidden');
+  $('modal-title').textContent = title; $('modal-detail').innerHTML = ''; readCard = ''; const b = $('modal-body'); b.innerHTML = ''; fill(b); $('modal').classList.remove('hidden');
 }
 function closeModal() { $('modal').classList.add('hidden'); }
 
