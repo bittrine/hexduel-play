@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hex Duel — прототип</title>
-<link rel="stylesheet" href="style.css?v=v63">
+<link rel="stylesheet" href="style.css?v=v64">
 </head>
 <body>
-<div id="build-ver">v63</div>
+<div id="build-ver">v64</div>
 <div id="draft" class="screen hidden">
   <header>
     <h1>Hex Duel <small data-en="prototype: 4 factions">прототип: 4 фракции</small></h1>
@@ -72,7 +72,7 @@
   <div id="bottom">
     <div id="hand" class="cards"></div>
     <div id="side">
-      <div id="detail" class="detail"></div>
+      <div id="detail" class="detail" data-en="Hover or tap a card or a unit: its name and text appear here.">Наведите на карту или юнита либо коснитесь: название и текст появятся здесь.</div>
       <div id="log"></div>
     </div>
   </div>
@@ -81,10 +81,10 @@
 <div id="victory" class="hidden"><div class="vbox"><div class="vcrown">♛</div><h2 id="v-title"></h2><p id="v-sub"></p>
   <div class="row"><button id="v-new" class="primary" data-en="New game">Новая игра</button><button id="v-board" data-en="Look at the board">Посмотреть поле</button></div></div></div>
 
-<div id="modal" class="hidden"><div class="box"><h3 id="modal-title"></h3><div id="modal-body"></div><button id="modal-close" data-en="Close">Закрыть</button></div></div>
+<div id="modal" class="hidden"><div class="box"><h3 id="modal-title"></h3><div id="modal-body"></div><div id="modal-detail" class="detail"></div><button id="modal-close" data-en="Close">Закрыть</button></div></div>
 
 <noscript>Нужен JavaScript и WebAssembly / JavaScript and WebAssembly are required.</noscript>
 <script src="vendor/peerjs.min.js"></script>
-<script type="module" src="game.js?v=v63"></script>
+<script type="module" src="game.js?v=v64"></script>
 </body>
 </html>
