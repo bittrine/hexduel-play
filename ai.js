@@ -16,8 +16,7 @@ const GAIN = 15;                       // minimum improvement for a spell or an 
 const MINE_LEAD = 2;                   // see mineFirst
 const HAND_INDEX_SPELLS = new Set(['death.unholy_reanimation', 'neutral.salvage', 'nature.call_of_the_wild', 'death.blood_harvest']);
 // Spells that take two hexes: cell + extra[0] (Wildfire: forest + the hex that burns; Pyroclastic Surge: first two).
-const CELL_PAIR_SPELLS = new Set(['fire.wildfire', 'fire.pyroclastic_surge', 'nature.living_bridge', 'nature.bramble_wall',
-  'nature.rushing_creek']);
+const CELL_PAIR_SPELLS = new Set(['fire.wildfire', 'fire.pyroclastic_surge', 'nature.living_bridge', 'nature.rushing_creek']);
 const CELLS = 37;
 
 export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {

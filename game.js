@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v67';
-import { makeAI } from './ai.js?v=v67';
-import { makeSFX, makeFX } from './fx.js?v=v67';
+import createHexduel from './hexduel.js?v=v68';
+import { makeAI } from './ai.js?v=v68';
+import { makeSFX, makeFX } from './fx.js?v=v68';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -36,7 +36,7 @@ const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
 // Every text there is {en, ru}: it becomes the chosen language's string right here.
-const CAT = JSON.parse(await (await fetch('catalog.json?v=v67')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
+const CAT = JSON.parse(await (await fetch('catalog.json?v=v68')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, faction: CAT.core_factions.indexOf(u.faction),
@@ -186,7 +186,7 @@ const SPELL_UI = {
   'nature.roots_of_renewal': { pick: 'cell' }, 'nature.barkskin': { pick: 'target' },
   'nature.living_bridge': { pick: 'cell2', first: tr('первый гекс Леса/Реки (R3)', 'first Forest/River hex (R3)'), second: tr('второй гекс: станет соседним', 'second hex: becomes adjacent') },
   'nature.unsleeping_grove': { pick: 'target' },
-  'nature.bramble_wall': { pick: 'cell2', first: tr('первый пустой гекс (R2)', 'first empty hex (R2)'), second: tr('соседний гекс', 'a hex next to it') },
+  'nature.bramble_wall': { pick: 'target' },
   'nature.rushing_creek': { pick: 'cell2', first: tr('первый гекс (R2)', 'first hex (R2)'), second: tr('соседний гекс', 'a hex next to it') },
   'nature.predators_scent': { pick: 'target' },
   'nature.symbiosis': { pick: 'pair', first: tr('первый союзник (R2)', 'first ally (R2)'), second: tr('второй союзник', 'second ally') },
@@ -418,7 +418,8 @@ function detailCard(ref, extra = '') {
 const spellName = id => nameOf(CARDS.spells.find(s => s.id === id));
 const TRIG = [[1, 'nature.roots_of_iron'], [2, 'light.divine_shield'], [4, 'light.aegis_of_dawn'], [8, 'light.divine_intervention'],
   [16, 'fire.phoenix_ash'], [32, 'death.vessel_of_ash'], [64, 'death.grave_tether'], [128, 'nature.barkskin'], [256, 'nature.symbiosis'],
-  [512, 'light.vow_of_martyrdom'], [1024, 'light.guardians_ward'], [2048, 'light.retribution']];
+  [512, 'light.vow_of_martyrdom'], [1024, 'light.guardians_ward'], [2048, 'light.retribution'],
+  [4096, 'nature.bramble_wall']];
 const TRIG_ICON = { 1: '⛓', 2: '🛡', 4: '☀', 8: '✟' };
 function detailUnit(i) {
   const u = S.units[i];
@@ -1234,7 +1235,7 @@ function draw() {
     if (t.trap) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🔥', x - s * 0.55, y + s * 0.55); }
     if (t.magma) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🌋' + t.magma, x + s * 0.5, y + s * 0.55); }
     const sanct = S.players.map(q => q.sanctuary && q.sanctuary_cell === c ? '⛨' + q.sanctuary : '').join('');
-    const mk = [t.bramble && '🌿' + t.bramble, t.flooded && '💧' + t.flooded, t.bridge && '🌉', sanct].filter(Boolean).join(' ');
+    const mk = [t.flooded && '💧' + t.flooded, t.bridge && '🌉', sanct].filter(Boolean).join(' ');
     if (mk) {
       ctx.font = `bold ${s * 0.3}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const w = ctx.measureText(mk).width + s * 0.16, yy = y + s * 0.72;
@@ -1424,7 +1425,8 @@ function logEvents(evs, before) {
       : b === 14 ? tr(`${unitN(S, a)} восстаёт из пепла`, `${unitN(S, a)} rises from the ashes`) : b === 15 ? `${LEADER[p]}: ${spellName('fire.flame_barrier')}`
       : b === 16 ? `${unitN(S, a)}: ${spellName('death.grave_tether')} ${tr('возвращает урон', 'sends the damage back')}` : b === 17 ? tr(`${unitN(S, a)}: приговор исполнен`, `${unitN(S, a)}: the sentence is carried out`)
       : b === 18 ? `${unitN(S, a)}: ${spellName('death.death_sentence')}` : b === 19 ? `${unitN(S, a)}: ${spellName('nature.barkskin')} ${tr('поглощает урон', 'absorbs the damage')}`
-      : b === 20 ? `${unitN(S, a)}: ${spellName('nature.symbiosis')} — ${tr('урон пополам', 'damage split')}` : b === 21 ? `${unitN(S, a)}: ${spellName('light.retribution')}` : null; break;
+      : b === 20 ? `${unitN(S, a)}: ${spellName('nature.symbiosis')} — ${tr('урон пополам', 'damage split')}` : b === 21 ? `${unitN(S, a)}: ${spellName('light.retribution')}`
+      : b === 22 ? `${unitN(S, a)}: ${spellName('nature.bramble_wall')}` : null; break;
     case 21: line = a === 0xff ? tr(`${PNAME[p]}: действие сорвалось (цель больше недоступна)`, `${PNAME[p]}: the action fizzled (the target is gone)`) : `${spellName('neutral.spell_shield')}: ${tr('заклинание поглощено', 'the spell is absorbed')}`; break;
     case 23: line = `⚡ ${tr('Можно ответить', 'May answer')}: ${PNAME[p]}`; cls = 'chain'; break;
     case 24: line = a === 1 ? tr(`${PNAME[p]}: ответ — ${unitN(S, b)}`, `${PNAME[p]}: answer — ${unitN(S, b)}`) : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
