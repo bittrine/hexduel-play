@@ -1,3 +1,8 @@
+/* The font file reserves height for Arabic; the overrides centre our letters in buttons and rows. */
+@font-face { font-family: "El Messiri"; src: url(vendor/el-messiri-cyrillic.woff2) format("woff2"); font-weight: 400 700; font-display: swap;
+  size-adjust: 108%; ascent-override: 93%; descent-override: 27%; line-gap-override: 0%; unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: "El Messiri"; src: url(vendor/el-messiri-latin.woff2) format("woff2"); font-weight: 400 700; font-display: swap;
+  size-adjust: 108%; ascent-override: 93%; descent-override: 27%; line-gap-override: 0%; unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212; }
 :root {
   --bg: #15131a; --panel: #1f1c26; --line: #36313f; --text: #e9e5ef; --dim: #9a93a6;
   --p0: #ff8a3d; --p1: #a77bff; --accent: #ffd45c;
@@ -6,7 +11,7 @@
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }   /* iOS Safari inflates text in landscape otherwise */
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
-  font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  font: 500 14px/1.35 "El Messiri", system-ui, -apple-system, "Segoe UI", sans-serif; }
 button { -webkit-appearance: none; appearance: none; touch-action: manipulation; background: #2c2835; color: var(--text); border: 1px solid var(--line); border-radius: 6px;
   padding: 5px 10px; font: inherit; cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
