@@ -4,7 +4,7 @@
 // position that results (material, threats, pull towards the enemy city). The AI knows no card by name:
 // a spell is worth casting when some target makes the position better by more than the card in hand is worth.
 //
-// States per turn:  Leader: mine (the whole turn) or summon → spell → unlock PM (→ back to summon) → ability → economy → end
+// States per turn:  Leader: mine or summon → spell → unlock PM (→ back to summon) → ability → economy → end
 //                   Movement: unit actives → move each unit once → end
 //                   Combat: unit actives → best attack while one helps → end
 // Chain open (it holds priority): the best response (enchant on the table, unit tap reaction) when it beats
@@ -104,9 +104,15 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE, dist }) {
   function spell(S) { return best(S.players[S.active].hand.flatMap((_, h) => spellCands(S, h)), GAIN); }
   function leaderAbility(S) {
     const cands = [];
-    for (let a = 0; a <= 8; a++) for (const b of [0, 1]) {
+    const first = c => S.units.findIndex(u => u.alive && u.owner === S.active && u.cell === c);
+    for (let a = 0; a <= 8; a++) for (const b of [0, 1, 2]) {
       const base = { type: T.LeaderAbility, a, b };
-      cands.push(base, ...targets(S, base));
+      if (b < 2) cands.push(base, ...targets(S, base));
+      for (let c = 0; c < CELLS; c++) {              // Conquest: Blood for Desecrate, the Volkhv's step, whom to bless
+        if (b === 2) cands.push({ ...base, cell: c });
+        else cands.push({ ...base, cell: c, extra: [1, NONE, NONE, NONE] });
+        if (b === 0 && first(c) >= 0) cands.push({ ...base, cell: c, target: TG.Unit, tid: first(c) });
+      }
     }
     const dis = S.players[S.active].discard.length;   // Barrow Call: a discard card back to hand / into the deck
     for (let x = 0; x < dis; x++) for (const b of [0, 1]) cands.push({ type: T.LeaderAbility, a: 9, b, extra: [x, NONE, NONE, NONE] });
@@ -173,7 +179,7 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE, dist }) {
     return { type: T.UnlockPm };
   }
   const mineCmd = { type: T.Mine, a: NONE };
-  // Mining takes the Leader's whole turn, so it competes with summoning: mine first when a unit in hand waits
+  // Mining takes 2 of the Leader's 3 AP, so it competes with summoning: mine first when a unit in hand waits
   // for PM of this hex's colour and the units on the board are ahead of the PM gathered by MINE_LEAD.
   function mineFirst(S) {
     const pl = S.players[S.active], colors = S.board[pl.leader_cell]?.colors ?? 0;
@@ -184,7 +190,7 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE, dist }) {
     const army = S.units.filter(u => u.alive && u.owner === S.active).length;
     return army >= gathered + MINE_LEAD ? mineCmd : null;
   }
-  // Nothing better to do: mine with a full turn, or step the Leader onto a better tile (a source) with spare AP.
+  // Nothing better to do: mine with 2 AP left, or step the Leader onto a better tile (a source) with spare AP.
   function economy(S) {
     const pl = S.players[S.active];
     if (M._hd_try(...cmdArgs(mineCmd)) === 0) return mineCmd;
