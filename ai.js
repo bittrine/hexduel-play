@@ -104,14 +104,12 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE, dist }) {
   function spell(S) { return best(S.players[S.active].hand.flatMap((_, h) => spellCands(S, h)), GAIN); }
   function leaderAbility(S) {
     const cands = [];
-    const first = c => S.units.findIndex(u => u.alive && u.owner === S.active && u.cell === c);
     for (let a = 0; a <= 8; a++) for (const b of [0, 1, 2]) {
       const base = { type: T.LeaderAbility, a, b };
       if (b < 2) cands.push(base, ...targets(S, base));
-      for (let c = 0; c < CELLS; c++) {              // Conquest: Blood for Desecrate, the Volkhv's step, whom to bless
+      for (let c = 0; c < CELLS; c++) {              // Conquest: Blood for Desecrate, the Volkhv's step
         if (b === 2) cands.push({ ...base, cell: c });
         else cands.push({ ...base, cell: c, extra: [1, NONE, NONE, NONE] });
-        if (b === 0 && first(c) >= 0) cands.push({ ...base, cell: c, target: TG.Unit, tid: first(c) });
       }
     }
     const dis = S.players[S.active].discard.length;   // Barrow Call: a discard card back to hand / into the deck

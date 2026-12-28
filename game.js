@@ -51,9 +51,9 @@ const T = { EndPhase: 0, Mine: 1, LeaderMove: 2, Summon: 3, Alchemy: 4, Ritual: 
             CastSpell: 7, MoveUnit: 8, Attack: 9, LeaderAbility: 10, UnitAbility: 11, Activate: 12, Pass: 13,
             Push: 14 };
 const AB = { Scorch: 0, Desecrate: 1, Bloodletting: 2, Consecrate: 3, Execute: 4,
-             Overgrowth: 5, ShiftingGrove: 6, Cleansing: 7, Spark: 8, BarrowCall: 9 };
-const AB_NAME = tr(['Опаление', 'Осквернение', 'Кровопускание', 'Освящение', 'Метка Жатвы', 'Разрастание', 'Оборотная чаща', 'Очищение', 'Искра', 'Зов Кургана'],
-  ['Scorch', 'Desecrate', 'Bloodletting', 'Consecrate Ground', 'Harvest Mark', 'Overgrowth', 'Shifting Grove', 'Cleansing', 'Spark', 'Barrow Call']);
+             Overgrowth: 5, ShiftingGrove: 6, Bless: 7, Spark: 8, BarrowCall: 9 };
+const AB_NAME = tr(['Опаление', 'Осквернение', 'Кровопускание', 'Освящение', 'Метка Жатвы', 'Разрастание', 'Оборотная чаща', 'Благословение', 'Искра', 'Зов Кургана'],
+  ['Scorch', 'Desecrate', 'Bloodletting', 'Consecrate Ground', 'Harvest Mark', 'Overgrowth', 'Shifting Grove', 'Blessing', 'Spark', 'Barrow Call']);
 // Factions (hexduel::Faction) with rules of their own in this file.
 const F = { Death: 0, Light: 1, Fire: 2, Nature: 3 };
 const PLAYABLE = CAT.playable.map(id => CAT.core_factions.indexOf(id));
@@ -908,8 +908,8 @@ function actable() {
 // ---- Leader actions (panel buttons) ----
 // Icon and one-word caption per Leader action (by the start of its label); the full label is the tooltip / detail text.
 const ACT_ICON = tr(
-  [['Добыть', '⛏', 'Добыть'], ['Ритуал', '🔮', 'Ритуал'], ['Алхимия:', '⚗️', 'Алхимия'], ['Открыть', '🔓', 'Откр. PM'], ['Переместить', '👣', 'Шаг'], ['Разрастание', '🌱', 'Рост'], ['Оборотная', '🌊', 'Чаща'], ['Освящение', '☀️', 'Освящ.'], ['Очищение', '✨', 'Очист.'], ['Опаление', '🔥', 'Опаление'], ['Искра', '⚡', 'Искра'], ['Осквернение', '🧟', 'Скверна'], ['Кровопускание', '🩸', 'Кровь'], ['Казнь:', '🪓', 'Казнь'], ['Зов Кургана', '⚱️', 'Курган']],
-  [['Mine', '⛏', 'Mine'], ['Ritual', '🔮', 'Ritual'], ['Alchemy:', '⚗️', 'Alchemy'], ['Unlock', '🔓', 'Unlock'], ['Move', '👣', 'Step'], ['Overgrowth', '🌱', 'Grow'], ['Shifting', '🌊', 'Shift'], ['Consecrate', '☀️', 'Consecr.'], ['Cleansing', '✨', 'Cleanse'], ['Scorch', '🔥', 'Scorch'], ['Spark', '⚡', 'Spark'], ['Desecrate', '🧟', 'Desecr.'], ['Bloodletting', '🩸', 'Blood'], ['Harvest Mark:', '🪓', 'Mark'], ['Barrow Call', '⚱️', 'Barrow']]);
+  [['Добыть', '⛏', 'Добыть'], ['Ритуал', '🔮', 'Ритуал'], ['Алхимия:', '⚗️', 'Алхимия'], ['Открыть', '🔓', 'Откр. PM'], ['Переместить', '👣', 'Шаг'], ['Разрастание', '🌱', 'Рост'], ['Оборотная', '🌊', 'Чаща'], ['Освящение', '☀️', 'Освящ.'], ['Благословение', '✚', 'Благосл.'], ['Опаление', '🔥', 'Опаление'], ['Искра', '⚡', 'Искра'], ['Осквернение', '🧟', 'Скверна'], ['Кровопускание', '🩸', 'Кровь'], ['Казнь:', '🪓', 'Казнь'], ['Зов Кургана', '⚱️', 'Курган']],
+  [['Mine', '⛏', 'Mine'], ['Ritual', '🔮', 'Ritual'], ['Alchemy:', '⚗️', 'Alchemy'], ['Unlock', '🔓', 'Unlock'], ['Move', '👣', 'Step'], ['Overgrowth', '🌱', 'Grow'], ['Shifting', '🌊', 'Shift'], ['Consecrate', '☀️', 'Consecr.'], ['Blessing', '✚', 'Bless'], ['Scorch', '🔥', 'Scorch'], ['Spark', '⚡', 'Spark'], ['Desecrate', '🧟', 'Desecr.'], ['Bloodletting', '🩸', 'Blood'], ['Harvest Mark:', '🪓', 'Mark'], ['Barrow Call', '⚱️', 'Barrow']]);
 const actIcon = label => ACT_ICON.find(([k]) => label.startsWith(k)) ?? [null, '•', label.split(' ')[0]];
 function leaderActions(p) {
   const pl = S.players[p];
@@ -954,19 +954,10 @@ function leaderActions(p) {
     small(tr('Оборотная чаща (1 AP, 1 G IM): на цепи под Волхвом Лес ↔ Река/Озеро тайлом из стопки', 'Shifting Grove (1 AP, 1 G IM): on the chain under the Volkhv Forest ↔ River/Lake with a tile from the stack'),
       tr('Оборотная чаща: выберите гекс цепи', 'Shifting Grove: choose a hex of the chain'), abCells(AB.ShiftingGrove));
   } else if (pl.faction === F.Light) {
-    const units = c => S.units.flatMap((u, i) => u.alive && u.owner === p && u.cell === c ? [i] : []);
-    const bless = (cell, i, j = NONE) => ab(AB.Consecrate, { cell, target: TG.Unit, tid: i ?? NONE, extra: [j, NONE, NONE, NONE] });
-    const cands = cellsFor(c => bless(c, units(c)[0]));
-    acts.push([tr(`Освящение (2 AP, 4 W IM): гекс в R1 → Святая земля, 2 Благословения своим на нём; ${stack}`, `Consecrate Ground (2 AP, 4 W IM): hex in R1 → Sacred Ground, 2 Blessings to your units there; ${stack}`), cands.size > 0, () =>
-      setMode({ prompt: tr('Освящение: выберите гекс', 'Consecrate Ground: choose a hex'), cands, onPick: (_, cmd) => {
-        const us = units(cmd.cell);
-        if (us.length < 2) return doCmd(cmd);
-        const ask = (n, fn) => setMode({ prompt: tr(`Освящение: кому Благословение ${n} из 2`, `Consecrate Ground: who gets Blessing ${n} of 2`),
-          cands: new Map(us.map(i => [keyOf('u', i), i])), onPick: (_, i) => fn(i), opts: us.map(i => [unitName(S.units[i]), () => fn(i)]) });
-        ask(1, i => ask(2, j => doCmd(bless(cmd.cell, i, j))));
-      } })]);
-    small(tr('Очищение (1 AP, 1 W IM): снять 1 дебафф с союзника в R2', 'Cleansing (1 AP, 1 W IM): remove 1 debuff from an ally in R2'), tr('Очищение: выберите союзника', 'Cleansing: choose an ally'),
-      targetsFor((t, id) => t === TG.Unit ? ab(AB.Cleansing, { target: t, tid: id }) : null));
+    small(tr(`Освящение (2 AP, 4 W IM): гекс в R1 → Святая земля, по 1 Благословению каждому своему юниту на нём; ${stack}`, `Consecrate Ground (2 AP, 4 W IM): hex in R1 → Sacred Ground, 1 Blessing to each of your units there; ${stack}`),
+      tr('Освящение: выберите гекс', 'Consecrate Ground: choose a hex'), abCells(AB.Consecrate));
+    small(tr('Благословение (1 AP, 1 W IM): 1 фишка союзнику в R2', 'Blessing (1 AP, 1 W IM): 1 token to an ally in R2'), tr('Благословение: выберите союзника', 'Blessing: choose an ally'),
+      targetsFor((t, id) => t === TG.Unit ? ab(AB.Bless, { target: t, tid: id }) : null));
   } else if (pl.faction === F.Fire) {
     small(tr(`Опаление (2 AP, 4 R IM): гекс в R2 → красный, 3 урона всем на нём; ${stack}`, `Scorch (2 AP, 4 R IM): hex in R2 → red, 3 damage to everyone there; ${stack}`),
       tr('Опаление: выберите гекс', 'Scorch: choose a hex'), abCells(AB.Scorch));
