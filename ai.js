@@ -16,10 +16,21 @@ const GAIN = 15;                       // minimum improvement for a spell or an 
 const MINE_LEAD = 2;                   // see mineFirst
 const HAND_INDEX_SPELLS = new Set(['death.unholy_reanimation', 'neutral.salvage', 'nature.call_of_the_wild', 'death.blood_harvest']);
 // Spells that take two hexes: cell + extra[0] (Wildfire: forest + the hex that burns; Pyroclastic Surge: first two).
-const CELL_PAIR_SPELLS = new Set(['fire.wildfire', 'fire.pyroclastic_surge', 'nature.living_bridge', 'nature.rushing_creek']);
+const CELL_PAIR_SPELLS = new Set(['fire.wildfire', 'fire.pyroclastic_surge', 'nature.living_bridge']);
 const CELLS = 37;
+const RIVER = 2;                       // NatureSub::River
 
-export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
+// Every course Rushing Creek may take: [lake, [3 hexes in a chain from it]]. The core checks range and the last hex.
+export function* streams(S, dist) {
+  const near = c => S.board.flatMap((_, d) => dist(c, d) === 1 ? [d] : []);
+  for (let lake = 0; lake < CELLS; lake++) {
+    if (S.board[lake].sub !== RIVER && !S.board[lake].flooded) continue;
+    for (const a of near(lake)) for (const b of near(a)) for (const c of near(b))
+      if (b !== lake && c !== lake && c !== a && S.board[c].kind === 0 && !S.board[c].source) yield [lake, [a, b, c]];
+  }
+}
+
+export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE, dist }) {
   const score = c => M._hd_score(...cmdArgs(c));
   const now = () => M._hd_eval();
   let phaseKey = '', st = '', steps = 0, done = new Set();
@@ -71,6 +82,8 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE }) {
             S.units.forEach((u, i) => { if (u.alive && u.owner !== S.active) cands.push({ ...base, extra: [i, NONE, NONE, NONE] }); });
             cands.push({ ...base, extra: [0x80 | (1 - S.active), NONE, NONE, NONE] });
           }
+        } else if (id === 'nature.rushing_creek') {
+          if (b === 0) for (const [lake, path] of streams(S, dist)) cands.push({ ...base, cell: lake, extra: [...path, NONE] });
         } else if (CELL_PAIR_SPELLS.has(id)) {
           if (b === 0) for (let c = 0; c < CELLS; c++) for (let d = 0; d < CELLS; d++) cands.push({ ...base, cell: c, extra: [d, NONE, NONE, NONE] });
         } else if (HAND_INDEX_SPELLS.has(id)) {

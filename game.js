@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v78';
-import { makeAI } from './ai.js?v=v78';
-import { makeSFX, makeFX } from './fx.js?v=v78';
+import createHexduel from './hexduel.js?v=v79';
+import { makeAI, streams } from './ai.js?v=v79';
+import { makeSFX, makeFX } from './fx.js?v=v79';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -36,7 +36,7 @@ const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
 // Every text there is {en, ru}: it becomes the chosen language's string right here.
-const CAT = JSON.parse(await (await fetch('catalog.json?v=v78')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
+const CAT = JSON.parse(await (await fetch('catalog.json?v=v79')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, faction: CAT.core_factions.indexOf(u.faction),
@@ -149,7 +149,7 @@ const DRAFT_ORDER = [0, 1, 1, 0, 0, 1, 1, 0];
 // opt: choice put into Command.b before targeting.
 const SPELL_UI = {
   'fire.flame_touch': { pick: 'target' }, 'fire.fireball': { pick: 'target', splash: true },
-  'fire.cinder_trap': { pick: 'cell' }, 'fire.fury_of_flame': { pick: 'target' },
+  'fire.cinder_trap': { pick: 'none' }, 'fire.fury_of_flame': { pick: 'target' },
   'fire.flame_lance': { pick: 'cell' },
   'fire.flame_burst': { pick: 'cell' }, 'fire.meteor_strike': { pick: 'cell' }, 'fire.magma_lock': { pick: 'cell' },
   'fire.purging_flames': { pick: 'cell' }, 'fire.flame_barrier': { pick: 'none' },
@@ -158,7 +158,7 @@ const SPELL_UI = {
   'fire.wildfire': { pick: 'cell2', first: tr('Лес в R2, откуда пойдёт пламя', 'a Forest in R2 where the fire starts'), second: tr('гекс цепи, который станет Выжженной землёй', 'the hex of the chain that becomes Scorched Earth') },
   'fire.pyroclastic_surge': { pick: 'cell2', first: tr('первый гекс линии (R4)', 'first hex of the line (R4)'), second: tr('второй гекс: задаёт направление', 'second hex: sets the direction') },
   'fire.stoke_the_embers': { pick: 'target' }, 'fire.combustion': { pick: 'target' },
-  'fire.searing_ash': { pick: 'target' }, 'fire.cinder_barrage': { pick: 'cells', max: 4 },
+  'fire.searing_ash': { pick: 'none' }, 'fire.cinder_barrage': { pick: 'cells', max: 4 },
   'death.blood_sacrifice': { pick: 'target', opt: { label: tr('Цвет IM за T2', 'IM colour for a T2'), choices: COLORS.map((c, i) => [COLOR_NAME[i], i]) } },
   'death.dark_offering': { pick: 'none' }, 'death.crimson_shroud': { pick: 'none' },
   'death.life_drain': { pick: 'target', opt: { label: tr('Кровь', 'Blood'), choices: [[tr('обычно (3)', 'normal (3)'), 0], [tr('+1 Кровь (4)', '+1 Blood (4)'), 1]] } },
@@ -182,12 +182,12 @@ const SPELL_UI = {
   'neutral.spell_shield': { pick: 'target' },
   'light.vow_of_martyrdom': { pick: 'target' }, 'light.guardians_ward': { pick: 'target' },
   'light.retribution': { pick: 'target' }, 'light.purifying_flame': { pick: 'target' },
-  'light.pilgrims_path': { pick: 'target' }, 'light.sanctuary': { pick: 'cell' },
+  'light.pilgrims_path': { pick: 'target' }, 'light.sanctuary': { pick: 'none' },
   'nature.roots_of_renewal': { pick: 'cell' }, 'nature.barkskin': { pick: 'target' },
   'nature.living_bridge': { pick: 'cell2', first: tr('первый гекс Леса/Реки (R3)', 'first Forest/River hex (R3)'), second: tr('второй гекс: станет соседним', 'second hex: becomes adjacent') },
   'nature.unsleeping_grove': { pick: 'target' },
   'nature.bramble_wall': { pick: 'target' },
-  'nature.rushing_creek': { pick: 'cell2', first: tr('первый гекс (R2)', 'first hex (R2)'), second: tr('соседний гекс', 'a hex next to it') },
+  'nature.rushing_creek': { pick: 'stream' },
   'nature.predators_scent': { pick: 'target' },
   'nature.symbiosis': { pick: 'pair', first: tr('первый союзник (R2)', 'first ally (R2)'), second: tr('второй союзник', 'second ally') },
   'nature.stampede_of_the_wilds': { pick: 'none' }, 'nature.deluge': { pick: 'cell' },
@@ -212,6 +212,7 @@ const ENCHANT_UI = {
   'light.miracle_of_faith': { pick: 'target', hint: tr('союзник в R2 переживёт смертельный урон с 1 HP', 'an ally in R2 survives lethal damage with 1 HP') },
   'light.halo_of_purity': { pick: 'none', hint: tr('союзники вокруг Святой: очищение и +3 HP', 'allies around the Saint: cleansing and +3 HP') },
   'light.litany_of_dawn': { pick: 'cell', hint: tr('центр зоны R2 в радиусе 4: союзники +3 HP', 'centre of an R2 area within 4: allies +3 HP') },
+  'light.sanctuary': { pick: 'cell', hint: tr('центр зоны R2 в радиусе 4: +2 DEF до конца хода, Святой и Зверям +3 HP', 'centre of an R2 area within 4: +2 DEF this turn, the Saint and Beasts +3 HP') },
   'light.sacrificial_grace': { pick: 'target', hint: tr('пожертвовать своего T1/T2: +2 Благословения союзникам рядом', 'sacrifice your T1/T2: +2 Blessing to allies nearby') },
 };
 
@@ -318,7 +319,7 @@ function doCmd(c, opt = {}) {
 }
 
 // ---- computer player ----
-const AI = makeAI({ M, cmdArgs, state: () => S, cards: CARDS, T, TG, NONE });
+const AI = makeAI({ M, cmdArgs, state: () => S, cards: CARDS, T, TG, NONE, dist: hexDist });
 const AI_DELAY = 350;                    // ms between its commands, so a human can follow
 let aiTimer = 0;
 const aiTurn = () => !net.on && !!save?.ai?.[S?.active] && S.phase !== PH.GameOver;
@@ -685,6 +686,19 @@ function castSpell(h, b, extra) {
     for (let c = 0; c < GEO.length; c++)
       for (let d = 0; d < GEO.length; d++) if (tryCmd(pair(c, d)) === 0) { cands.set(keyOf('g', c), pair(c, d)); break; }
     return setMode({ prompt: `${name}: ${ui.first}`, cands, hand: h, onPick: k => castSpell(h, b, [+k.slice(1)]) });
+  }
+  case 'stream': {                   // Rushing Creek: a River / Lake, then 3 hexes one after another (cell, extra[0..2])
+    const chosen = extra ?? [], cands = new Map();
+    for (const [lake, path] of streams(S, hexDist)) {
+      const way = [lake, ...path], k = keyOf('g', way[chosen.length]);
+      if (cands.has(k) || chosen.some((c, i) => c !== way[i])) continue;
+      const cmd = { ...base, cell: lake, extra: [...path, NONE] };
+      if (tryCmd(cmd) === 0) cands.set(k, cmd);
+    }
+    const step = [tr('река или озеро, откуда пойдёт поток (R4)', 'the River or Lake it starts from (R4)'), tr('первый гекс потока', 'first hex of the stream'),
+      tr('второй гекс', 'second hex'), tr('последний гекс: станет рекой, сюда снесёт врагов', 'last hex: becomes a River, enemies are carried here')][chosen.length];
+    return setMode({ prompt: `${name}: ${step}`, cands, hand: h, chosen,
+      onPick: chosen.length === 3 ? null : k => castSpell(h, b, [...chosen, +k.slice(1)]) });
   }
   case 'pair': {                     // a unit target, then a second own unit (or own Leader) in extra[0]
     if (extra?.length) {
@@ -1096,7 +1110,7 @@ function renderPanel(p) {
     <div class="stat"><span>${tr('Столица', 'Capital')} · ${FACT[pl.faction].capital}</span><b>${pl.city_hp}/20</b></div>
     <div class="stat"><span>AP</span><b>${act ? pl.ap : '–'}</b></div>
     ${pl.faction === F.Death ? `<div class="stat"><span>${tr('Кровь (всего)', 'Blood (total)')}</span><b>${pl.blood_pool} (${tr('на Личе', 'on the Lich')} ${pl.lich_blood})</b></div>` : ''}
-    ${pl.shroud ? `<div>🛡 ${spellName('death.crimson_shroud')}</div>` : ''}${pl.arcane_focus ? tr('<div>✦ Фокус: −1 IM на след. заклинание</div>', '<div>✦ Focus: −1 IM on the next spell</div>') : ''}${pl.flame_barrier ? `<div>🔥 ${spellName('fire.flame_barrier')}</div>` : ''}${pl.charnel ? `<div>⚰ ${spellName('death.charnel_ground')} (${tr('Кровь', 'Blood')} ≥ 3)</div>` : ''}${pl.eclipse ? `<div>🌑 ${spellName('death.eclipse')} (${tr('Кровь', 'Blood')} ≥ 4)</div>` : ''}${pl.cheap_raise ? tr('<div>⚰ Поднять мёртвого: только AP</div>', '<div>⚰ Raise Dead: AP only</div>') : ''}${pl.sanctuary ? `<div>⛨ ${spellName('light.sanctuary')}: ${tr('+2 DEF союзникам в зоне', '+2 DEF to allies in the area')} (${pl.sanctuary})</div>` : ''}
+    ${pl.shroud ? `<div>🛡 ${spellName('death.crimson_shroud')}</div>` : ''}${pl.arcane_focus ? tr('<div>✦ Фокус: −1 IM на след. заклинание</div>', '<div>✦ Focus: −1 IM on the next spell</div>') : ''}${pl.flame_barrier ? `<div>🔥 ${spellName('fire.flame_barrier')}</div>` : ''}${pl.charnel ? `<div>⚰ ${spellName('death.charnel_ground')} (${tr('Кровь', 'Blood')} ≥ 3)</div>` : ''}${pl.eclipse ? `<div>🌑 ${spellName('death.eclipse')} (${tr('Кровь', 'Blood')} ≥ 4)</div>` : ''}${pl.cheap_raise ? tr('<div>⚰ Поднять мёртвого: только AP</div>', '<div>⚰ Raise Dead: AP only</div>') : ''}${pl.cinder_trap ? `<div>🔥 ${spellName('fire.cinder_trap')}: ${tr('враг на источнике маны', 'an enemy on a mana source')}</div>` : ''}${pl.ember_field ? `<div>🔥 ${spellName('fire.searing_ash')}: ${tr('враг на Выжженной земле', 'an enemy on Scorched Earth')}</div>` : ''}${pl.sanctuary_cell !== NONE ? `<div>⛨ ${spellName('light.sanctuary')}: ${tr('+2 DEF союзникам в зоне до конца хода', '+2 DEF to allies in the area this turn')}</div>` : ''}
     <div class="section mana-sec"><h4>${tr('Мана', 'Mana')}</h4>
       <div class="mana">IM ${COLORS.map((c, i) => `<span class="pip im ${c}">${pl.im[i]}</span>`).join('')}</div>
       <div class="mana">PM ${COLORS.map((c, i) => `<span class="pip pm ${c}">${pl.pm[i]}</span>`).join('')}
@@ -1232,10 +1246,8 @@ function draw() {
     }
     if (t.source) { ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(x, y - s * 0.86); ctx.lineTo(x + s * 0.1, y - s * 0.72); ctx.lineTo(x, y - s * 0.58); ctx.lineTo(x - s * 0.1, y - s * 0.72); ctx.closePath(); ctx.fill(); ctx.stroke(); }
-    if (t.trap) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🔥', x - s * 0.55, y + s * 0.55); }
-    if (t.magma) { ctx.font = `${s * 0.3}px serif`; ctx.textAlign = 'center'; ctx.fillText('🌋' + t.magma, x + s * 0.5, y + s * 0.55); }
-    const sanct = S.players.map(q => q.sanctuary && q.sanctuary_cell === c ? '⛨' + q.sanctuary : '').join('');
-    const mk = [t.flooded && '💧' + t.flooded, t.bridge && '🌉', sanct].filter(Boolean).join(' ');
+    const sanct = S.players.some(q => q.sanctuary_cell === c) && '⛨';
+    const mk = [t.flooded && '💧', t.bridge && '🌉', sanct].filter(Boolean).join(' ');
     if (mk) {
       ctx.font = `bold ${s * 0.3}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       const w = ctx.measureText(mk).width + s * 0.16, yy = y + s * 0.72;
@@ -1426,7 +1438,8 @@ function logEvents(evs, before) {
       : b === 16 ? `${unitN(S, a)}: ${spellName('death.grave_tether')} ${tr('возвращает урон', 'sends the damage back')}` : b === 17 ? tr(`${unitN(S, a)}: приговор исполнен`, `${unitN(S, a)}: the sentence is carried out`)
       : b === 18 ? `${unitN(S, a)}: ${spellName('death.death_sentence')}` : b === 19 ? `${unitN(S, a)}: ${spellName('nature.barkskin')} ${tr('поглощает урон', 'absorbs the damage')}`
       : b === 20 ? `${unitN(S, a)}: ${spellName('nature.symbiosis')} — ${tr('урон пополам', 'damage split')}` : b === 21 ? `${unitN(S, a)}: ${spellName('light.retribution')}`
-      : b === 22 ? `${unitN(S, a)}: ${spellName('nature.bramble_wall')}` : null; break;
+      : b === 22 ? `${unitN(S, a)}: ${spellName('nature.bramble_wall')}` : b === 23 ? `${who(p, a, S)}: ${spellName('fire.cinder_trap')}`
+      : b === 24 ? `${who(p, a, S)}: ${spellName('fire.searing_ash')}` : null; break;
     case 21: line = a === 0xff ? tr(`${PNAME[p]}: действие сорвалось (цель больше недоступна)`, `${PNAME[p]}: the action fizzled (the target is gone)`) : `${spellName('neutral.spell_shield')}: ${tr('заклинание поглощено', 'the spell is absorbed')}`; break;
     case 23: line = `⚡ ${tr('Можно ответить', 'May answer')}: ${PNAME[p]}`; cls = 'chain'; break;
     case 24: line = a === 1 ? tr(`${PNAME[p]}: ответ — ${unitN(S, b)}`, `${PNAME[p]}: answer — ${unitN(S, b)}`) : `${PNAME[p]}: ${nameOf(spellCard(v))}`; break;
@@ -1700,7 +1713,7 @@ const HELP = tr(`Хотсит: оба игрока за одним экрано�
 Фаза боя: кликните своего юнита, затем подсвеченную цель (юнит, Лидер или столица).
 Кнопка со стрелкой ▶ переключает фазы; после боя ход переходит сопернику.
 
-Фишка: ATK/HP. Тусклая — уже атаковала или призвана в этот ход. 🔥 токены Огня, 🩸 Кровь, ☠ Метка Смерти, ◈ Щит заклинаний, ✚ Благословение, ⛓🛡☀✟ спелы-триггеры, 🌿 корни, 💫 оглушение. Голубой гекс — Река/Озеро. Белый ромб на гексе — источник маны, 🔥 в углу — Огненная ловушка.
+Фишка: ATK/HP. Тусклая — уже атаковала или призвана в этот ход. 🔥 токены Огня, 🩸 Кровь, ☠ Метка Смерти, ◈ Щит заклинаний, ✚ Благословение, ⛓🛡☀✟ спелы-триггеры, 🌿 корни, 💫 оглушение. Голубой гекс — Река/Озеро. Белый ромб на гексе — источник маны, 💧 — гекс затоплен до конца хода, ⛨ — центр Святилища.
 Ctrl+Z — отменить последнее действие. Игра сохраняется в браузере.`,
 `Hotseat: both players share one screen, hands are open. The "computer" checkbox on the draft screen hands a side to the AI (greedy: it tries every legal command in the core and takes the one after which the position is rated best). Undo against the computer also takes back its moves, up to your last action.
 Factions (${PLAYABLE.map(f => FACT[f].name).join(', ')}) are chosen on the draft screen.
@@ -1713,7 +1726,7 @@ Movement phase: click your unit, then a highlighted hex. Unit abilities are a bu
 Combat phase: click your unit, then a highlighted target (a unit, a Leader or the capital).
 The button with the arrow ▶ moves to the next phase; after combat the turn passes to the opponent.
 
-Token: ATK/HP. Dim: has already attacked or was summoned this turn. 🔥 Fire tokens, 🩸 Blood, ☠ Mark of Death, ◈ Spell Shield, ✚ Blessing, ⛓🛡☀✟ trigger spells, 🌿 Root, 💫 Stun. A blue hex is a River/Lake. A white diamond on a hex is a mana source, 🔥 in the corner is a Cinder Trap.
+Token: ATK/HP. Dim: has already attacked or was summoned this turn. 🔥 Fire tokens, 🩸 Blood, ☠ Mark of Death, ◈ Spell Shield, ✚ Blessing, ⛓🛡☀✟ trigger spells, 🌿 Root, 💫 Stun. A blue hex is a River/Lake. A white diamond on a hex is a mana source, 💧 a hex flooded until the end of the turn, ⛨ the centre of a Sanctuary.
 Ctrl+Z undoes the last action. The game is saved in the browser.`);
 
 // debugging / automated checks
