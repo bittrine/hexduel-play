@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v2.5';
-import { makeAI, streams } from './ai.js?v=v2.5';
-import { makeSFX, makeFX } from './fx.js?v=v2.5';
+import createHexduel from './hexduel.js?v=v2.6';
+import { makeAI, streams } from './ai.js?v=v2.6';
+import { makeSFX, makeFX } from './fx.js?v=v2.6';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -36,7 +36,7 @@ const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
 // Every text there is {en, ru}: it becomes the chosen language's string right here.
-const CAT = JSON.parse(await (await fetch('catalog.json?v=v2.5')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
+const CAT = JSON.parse(await (await fetch('catalog.json?v=v2.6')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, faction: CAT.core_factions.indexOf(u.faction),
@@ -240,7 +240,7 @@ const tryCmd = c => M._hd_try(...cmdArgs(c));
 const mask = (lo, hi) => { const s = new Set(); for (let i = 0; i < 32; i++) { if (lo >>> i & 1) s.add(i); if (hi >>> i & 1) s.add(i + 32); } return s; };
 let S = null;            // current state JSON
 let save = null;         // {v, seed, n:[mask0, mask1], log:[cmd]}
-const RULES = 4;         // a saved game is a command log: it only replays under the rules it was played with
+const RULES = 5;         // a saved game is a command log: it only replays under the rules it was played with
 const sameRules = s => s && (s.lobby || (s.v ?? 1) === RULES) ? s : null;
 
 function refresh() { S = JSON.parse(M.UTF8ToString(M._hd_state())); }
