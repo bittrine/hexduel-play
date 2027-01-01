@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v2.6';
-import { makeAI, streams } from './ai.js?v=v2.6';
-import { makeSFX, makeFX } from './fx.js?v=v2.6';
+import createHexduel from './hexduel.js?v=v2.7';
+import { makeAI, streams } from './ai.js?v=v2.7';
+import { makeSFX, makeFX } from './fx.js?v=v2.7';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -36,7 +36,7 @@ const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
 // Every text there is {en, ru}: it becomes the chosen language's string right here.
-const CAT = JSON.parse(await (await fetch('catalog.json?v=v2.6')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
+const CAT = JSON.parse(await (await fetch('catalog.json?v=v2.7')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, faction: CAT.core_factions.indexOf(u.faction),
@@ -240,7 +240,7 @@ const tryCmd = c => M._hd_try(...cmdArgs(c));
 const mask = (lo, hi) => { const s = new Set(); for (let i = 0; i < 32; i++) { if (lo >>> i & 1) s.add(i); if (hi >>> i & 1) s.add(i + 32); } return s; };
 let S = null;            // current state JSON
 let save = null;         // {v, seed, n:[mask0, mask1], log:[cmd]}
-const RULES = 5;         // a saved game is a command log: it only replays under the rules it was played with
+const RULES = 6;         // a saved game is a command log: it only replays under the rules it was played with
 const sameRules = s => s && (s.lobby || (s.v ?? 1) === RULES) ? s : null;
 
 function refresh() { S = JSON.parse(M.UTF8ToString(M._hd_state())); }
@@ -601,7 +601,9 @@ function selectUnit(i) {
     const cands = new Map();
     const set = mask(M._hd_move_cells(i, 0), M._hd_move_cells(i, 1));
     for (const c of set) cands.set(keyOf('g', c), { type: T.MoveUnit, unit: i, cell: c });
-    setMode({ prompt: tr(`${name}: куда идти`, `${name}: where to go`), cands, selected: keyOf('u', i), opts });
+    const dash = mask(M._hd_dash_cells(i, 0), M._hd_dash_cells(i, 1));           // Sunchosen on their land: one hex more, but tapped
+    const far = [...dash].length ? tr(' (пунктир: рывок, юнит тапнется)', ' (dashed: a dash, the unit taps)') : '';
+    setMode({ prompt: tr(`${name}: куда идти`, `${name}: where to go`) + far, cands, selected: keyOf('u', i), opts, dash: new Set(dash) });
   } else if (S.phase === PH.Combat) {
     const cands = targetsFor((t, id) => t === TG.Ground ? null : { type: T.Attack, unit: i, target: t, tid: id });
     setMode({ prompt: tr(`${name}: кого атаковать`, `${name}: whom to attack`), cands, selected: keyOf('u', i), opts });
@@ -988,46 +990,21 @@ function leaderActions(p) {
     acts.push([tr('Казнь: кликните Жнеца на поле', 'Harvest Mark: click the Reaper on the board'), false, null]);
     const bc = (b, x) => ab(AB.BarrowCall, { b, extra: [x[0] ?? NONE, x[1] ?? NONE, NONE, NONE] });
     const bcOk = pl.discard.some((_, i) => can(bc(0, [i])) || can(bc(1, [i])));
-    acts.push([tr('Зов Кургана (1 AP, 1 B IM, 1 Кровь; нужен Драугр): карта из сброса в руку или 2 в колоду', 'Barrow Call (1 AP, 1 B IM, 1 Blood; needs a Draugr): a card from the discard to your hand, or 2 into the deck'), bcOk, () => barrowCall(p, bc)]);
+    acts.push([tr('Зов Кургана (1 AP, 1 B IM, 1 Кровь; нужен Драугр): юнит T1/T2 из сброса в руку или заклинание в колоду', 'Barrow Call (1 AP, 1 B IM, 1 Blood; needs a Draugr): a T1/T2 unit from the discard to your hand, or a spell into the deck'), bcOk, () => barrowCall(p, bc)]);
   }
   return acts;
 }
 
-// Barrow Call: one card from the discard back to hand, or up to two shuffled into the deck.
+// Barrow Call: one T1/T2 unit from the discard back to hand, or one spell from it shuffled into the deck.
 function barrowCall(p, bc) {
-  const pl = S.players[p], can = c => tryCmd(c) === 0;
-  let mode = 0; const chosen = [];
-  openModal(tr('Зов Кургана', 'Barrow Call'), body => {
-    const fill = () => {
-      body.innerHTML = '';
-      const row = document.createElement('div'); row.className = 'row';
-      for (const [l, m] of [[tr('В руку (1 карта)', 'To hand (1 card)'), 0], [tr('В колоду (до 2)', 'Into the deck (up to 2)'), 1]]) {
-        const b = document.createElement('button'); b.textContent = l + (mode === m ? ' ✓' : '');
-        b.onclick = () => { mode = m; chosen.length = 0; fill(); }; row.appendChild(b);
-      }
-      body.appendChild(row);
-      const wrap = document.createElement('div'); wrap.className = 'cards small';
-      pl.discard.forEach((r, i) => {
-        const ok = mode === 0 ? can(bc(0, [i])) : can(bc(1, [i]));
-        const el = cardEl(r, { small: true, off: !ok });
-        if (chosen.includes(i)) el.classList.add('sel');
-        if (ok) el.onclick = () => {
-          if (mode === 0) { closeModal(); doCmd(bc(0, [i])); return; }
-          const k = chosen.indexOf(i);
-          if (k >= 0) chosen.splice(k, 1); else if (chosen.length < 2) chosen.push(i);
-          fill();
-        };
-        wrap.appendChild(el);
-      });
-      body.appendChild(wrap);
-      if (mode === 1) {
-        const go = document.createElement('button'); go.textContent = tr(`Замешать в колоду (${chosen.length})`, `Shuffle into the deck (${chosen.length})`);
-        go.disabled = !chosen.length || !can(bc(1, chosen));
-        go.onclick = () => { closeModal(); doCmd(bc(1, chosen)); };
-        body.appendChild(go);
-      }
-    };
-    fill();
+  openModal(tr('Зов Кургана: юнит вернётся в руку, заклинание замешается в колоду', 'Barrow Call: a unit returns to your hand, a spell is shuffled into the deck'), body => {
+    const wrap = document.createElement('div'); wrap.className = 'cards small';
+    S.players[p].discard.forEach((r, i) => {
+      const c = bc(r.kind === 1 ? 0 : 1, [i]), ok = tryCmd(c) === 0, el = cardEl(r, { small: true, off: !ok });
+      if (ok) el.onclick = () => { closeModal(); doCmd(c); };
+      wrap.appendChild(el);
+    });
+    body.appendChild(wrap);
   });
 }
 
@@ -1283,7 +1260,9 @@ function draw() {
     }
     const key = keyOf('g', c);
     if (hl.has(key) || (t.kind === 2 && hl.has(keyOf('c', t.owner)))) {
-      hexPath(x, y, s * 0.9); ctx.fillStyle = '#ffd45c40'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45c'; ctx.stroke();
+      hexPath(x, y, s * 0.9); ctx.fillStyle = '#ffd45c40'; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#ffd45c';
+      if (mode?.dash?.has(c)) ctx.setLineDash([s * 0.16, s * 0.12]);
+      ctx.stroke(); ctx.setLineDash([]);
     }
     if (mode?.chosen?.includes(c)) { hexPath(x, y, s * 0.8); ctx.lineWidth = 4; ctx.strokeStyle = '#fff'; ctx.stroke(); }
   }

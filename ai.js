@@ -205,10 +205,17 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE, dist }) {
       done.add('m' + i);
       const cands = [];
       for (let c = 0; c < CELLS; c++) cands.push({ type: T.MoveUnit, unit: i, cell: c });
-      const c = best(cands, 1);
+      const lo = M._hd_dash_cells(i, 0) >>> 0, hi = M._hd_dash_cells(i, 1) >>> 0;
+      const c = best((lo || hi) && foeInReach(S, u) ? cands.filter(k => !((k.cell < 32 ? lo >>> k.cell : hi >>> k.cell - 32) & 1)) : cands, 1);
       if (c) return c;
     }
     return null;
+  }
+  // A dash (Sunchosen on their land: +1 Movement) taps the unit, so it is not for one that may still fight this turn.
+  function foeInReach(S, u) {
+    const near = cell => dist(cell, u.cell) <= u.speed + Math.max(1, u.range), foe = S.players[1 - u.owner];
+    return S.units.some(t => t.alive && t.owner !== u.owner && near(t.cell)) || (foe.leader_alive && near(foe.leader_cell))
+      || S.board.some((t, c) => t.kind === 2 && t.owner === 1 - u.owner && near(c));
   }
   function attack(S) {
     const cands = [];
