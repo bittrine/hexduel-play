@@ -1,9 +1,9 @@
 // Hotseat / online UI for the four-faction prototype (Fire, Death, Nature, Light). All rules live in the wasm core:
 // this file sends commands, renders the JSON state and asks the core (hd_try)
 // which clicks would be legal.
-import createHexduel from './hexduel.js?v=v2.4';
-import { makeAI, streams } from './ai.js?v=v2.4';
-import { makeSFX, makeFX } from './fx.js?v=v2.4';
+import createHexduel from './hexduel.js?v=v2.5';
+import { makeAI, streams } from './ai.js?v=v2.5';
+import { makeSFX, makeFX } from './fx.js?v=v2.5';
 
 // Safari before 16 (iOS 15) has no CanvasRenderingContext2D.roundRect: without it draw() throws halfway.
 if (!CanvasRenderingContext2D.prototype.roundRect) CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
@@ -36,7 +36,7 @@ const M = await createHexduel();
 // Cards, palette and asset URLs: built by tools/catalog.py from data/cards and data/assets.toml, shared with the card
 // viewer. Nothing of that is repeated here. Factions, units and spells are indexed as in the core.
 // Every text there is {en, ru}: it becomes the chosen language's string right here.
-const CAT = JSON.parse(await (await fetch('catalog.json?v=v2.4')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
+const CAT = JSON.parse(await (await fetch('catalog.json?v=v2.5')).text(), (_, v) => v?.en !== undefined && v.ru !== undefined ? v[LANG] : v);
 const FACT = CAT.core_factions.map(id => CAT.factions.find(f => f.id === id));
 const CARDS = {
   units: CAT.units.map(u => ({ ...u, faction: CAT.core_factions.indexOf(u.faction),
@@ -63,6 +63,7 @@ const PH = { Leader: 0, Movement: 1, Combat: 2, GameOver: 3, Mulligan: 4 };
 const NONE = 255;
 const COLORS = ['B', 'W', 'R', 'G'];
 const COLOR_NAME = tr(['Чёрная', 'Белая', 'Красная', 'Зелёная'], ['Black', 'White', 'Red', 'Green']);
+const duoName = m => COLOR_NAME.filter((_, i) => m >> i & 1).map((n, k) => k ? n.toLowerCase() : n).join(tr(' и ', ' and '));   // a dual hex by its colour mask
 for (const [c, m] of Object.entries(CAT.mana)) {   // mana pips (style.css)
   const css = document.documentElement.style;
   css.setProperty(`--${c}`, m.color); css.setProperty(`--im-${c}`, `url(${m.im})`); css.setProperty(`--pm-${c}`, `url(${m.pm})`);
@@ -239,7 +240,7 @@ const tryCmd = c => M._hd_try(...cmdArgs(c));
 const mask = (lo, hi) => { const s = new Set(); for (let i = 0; i < 32; i++) { if (lo >>> i & 1) s.add(i); if (hi >>> i & 1) s.add(i + 32); } return s; };
 let S = null;            // current state JSON
 let save = null;         // {v, seed, n:[mask0, mask1], log:[cmd]}
-const RULES = 3;         // a saved game is a command log: it only replays under the rules it was played with
+const RULES = 4;         // a saved game is a command log: it only replays under the rules it was played with
 const sameRules = s => s && (s.lobby || (s.v ?? 1) === RULES) ? s : null;
 
 function refresh() { S = JSON.parse(M.UTF8ToString(M._hd_state())); }
@@ -936,8 +937,18 @@ function leaderActions(p) {
   acts.push([tr('Переместить Лидера (1 AP)', 'Move the Leader (1 AP)'), leaderMoves().size > 0, selectLeader]);
   const ab = (a, extra = {}) => ({ type: T.LeaderAbility, a, ...extra });
   const abCells = (a, b = 0) => cellsFor(c => ab(a, { cell: c, b }));
-  const small = (label, prompt, cands) => acts.push([label, cands.size > 0, () => setMode({ prompt, cands })]);
-  // Conquest of land: 2 AP, own land or foreign land while the stack has tiles.
+  const small = (label, prompt, cands, onPick) => acts.push([label, cands.size > 0, () => setMode({ prompt, cands, onPick })]);
+  // Conquest of land: 2 AP, own land or foreign land while there is a tile for it.
+  // A foreign dual hex stays dual: the player picks the colour that gives way (extra[1]), the tile comes from the shared supply.
+  const mask = FACT[pl.faction].mask;
+  const conquer = c => {
+    const t = S.board[c.cell], gone = COLORS.map((_, i) => i).filter(i => t.colors >> i & 1);
+    if (gone.length < 2 || t.colors & mask) return doCmd(c);
+    const way = i => ({ ...c, extra: [c.extra?.[0] ?? NONE, i, NONE, NONE] });
+    const left = i => duoName(t.colors & ~(1 << i) | mask);
+    setMode({ prompt: tr('Дуальный гекс: что на нём будет?', 'Dual hex: what will it become?'), cands: new Map(),
+      opts: gone.filter(i => can(way(i))).map(i => [left(i), () => doCmd(way(i))]) });
+  };
   const stack = tr(`тайлов в стопке: ${pl.tiles[0] + pl.tiles[1]}`, `tiles in the stack: ${pl.tiles[0] + pl.tiles[1]}`);
   if (pl.faction === F.Nature) {
     const cells = b => { const m = abCells(AB.Overgrowth, b);       // on own land only stepping there may be legal
@@ -948,28 +959,28 @@ function leaderActions(p) {
       onPick: (_, c) => {
         const go = { ...c, extra: [1, NONE, NONE, NONE] }, stay = { ...c, extra: undefined };
         const ways = [[tr('Перейти туда', 'Step there'), go], [tr('Остаться', 'Stay'), stay]].filter(([, x]) => can(x));
-        if (ways.length === 1) doCmd(ways[0][1]);
-        else setMode({ prompt: tr('Разрастание: Волхв переходит на этот гекс?', 'Overgrowth: does the Volkhv step onto this hex?'), cands: new Map(), opts: ways.map(([l, x]) => [l, () => doCmd(x)]) });
+        if (ways.length === 1) conquer(ways[0][1]);
+        else setMode({ prompt: tr('Разрастание: Волхв переходит на этот гекс?', 'Overgrowth: does the Volkhv step onto this hex?'), cands: new Map(), opts: ways.map(([l, x]) => [l, () => conquer(x)]) });
       } });
     acts.push([tr(`Разрастание (2 AP, 3 G IM; по цепи от города 2): гекс в R2 → Лес или Река, Root врагам на нём или шаг Волхва туда; ${stack}`, `Overgrowth (2 AP, 3 G IM; 2 along the chain from the city): hex in R2 → Forest or River, Root to enemies there or the Volkhv steps onto it; ${stack}`),
       cells(0).size > 0 || cells(1).size > 0, () => grow(cells(0).size ? 0 : 1)]);
-    small(tr('Оборотная чаща (1 AP, 1 G IM): на цепи под Волхвом Лес ↔ Река/Озеро тайлом из стопки', 'Shifting Grove (1 AP, 1 G IM): on the chain under the Volkhv Forest ↔ River/Lake with a tile from the stack'),
+    small(tr('Оборотная чаща (1 AP, 1 G IM): на цепи под Волхвом Лес ↔ Река/Озеро тайлом из стопки; дуальный гекс только → Река/Озеро', 'Shifting Grove (1 AP, 1 G IM): on the chain under the Volkhv Forest ↔ River/Lake with a tile from the stack; a dual hex only → River/Lake'),
       tr('Оборотная чаща: выберите гекс цепи', 'Shifting Grove: choose a hex of the chain'), abCells(AB.ShiftingGrove));
   } else if (pl.faction === F.Light) {
     small(tr(`Освящение (2 AP, 4 W IM): гекс в R1 → Святая земля, по 1 Благословению каждому своему юниту на нём; ${stack}`, `Consecrate Ground (2 AP, 4 W IM): hex in R1 → Sacred Ground, 1 Blessing to each of your units there; ${stack}`),
-      tr('Освящение: выберите гекс', 'Consecrate Ground: choose a hex'), abCells(AB.Consecrate));
+      tr('Освящение: выберите гекс', 'Consecrate Ground: choose a hex'), abCells(AB.Consecrate), (_, c) => conquer(c));
     small(tr('Благословение (1 AP, 1 W IM): 1 фишка союзнику в R2', 'Blessing (1 AP, 1 W IM): 1 token to an ally in R2'), tr('Благословение: выберите союзника', 'Blessing: choose an ally'),
       targetsFor((t, id) => t === TG.Unit ? ab(AB.Bless, { target: t, tid: id }) : null));
   } else if (pl.faction === F.Fire) {
     small(tr(`Опаление (2 AP, 4 R IM): гекс в R2 → красный, 3 урона всем на нём; ${stack}`, `Scorch (2 AP, 4 R IM): hex in R2 → red, 3 damage to everyone there; ${stack}`),
-      tr('Опаление: выберите гекс', 'Scorch: choose a hex'), abCells(AB.Scorch));
+      tr('Опаление: выберите гекс', 'Scorch: choose a hex'), abCells(AB.Scorch), (_, c) => conquer(c));
     small(tr('Искра (1 AP, 1 R IM): 1 урон врагу в R3', 'Spark (1 AP, 1 R IM): 1 damage to an enemy in R3'), tr('Искра: выберите цель', 'Spark: choose a target'),
       targetsFor((t, id) => ab(AB.Spark, { target: t, tid: id })));
   } else {
     const dead = pl.raise >= 0 ? unitCard(pl.discard[pl.raise].index).name : null;
     const who = dead ? tr(`поднимется ${dead}; если гекс занят, то на гексе Лича`, `${dead} rises there or, if the hex is taken, on the Lich's own hex`) : tr('поднимать некого, только захват', 'nobody to raise, the land only');
     const pays = pl.cheap_raise ? [0] : [0, 1, 2];
-    const raise = b => setMode({ prompt: tr(`Осквернение: гекс в R1 (${who})`, `Desecrate: a hex in R1 (${who})`), cands: abCells(AB.Desecrate, b),
+    const raise = b => setMode({ prompt: tr(`Осквернение: гекс в R1 (${who})`, `Desecrate: a hex in R1 (${who})`), cands: abCells(AB.Desecrate, b), onPick: (_, c) => conquer(c),
       opts: pl.cheap_raise ? [] : [['2 HP', () => raise(0), b === 0], [tr('1 HP + 1 Кровь', '1 HP + 1 Blood'), () => raise(1), b === 1], [tr('2 Крови', '2 Blood'), () => raise(2), b === 2]] });
     const way = pays.find(b => abCells(AB.Desecrate, b).size > 0);
     acts.push([tr(`Осквернение (2 AP, 3 B IM, 2 HP или Крови): гекс в R1 → чёрный, встаёт последний юнит из сброса, кроме Гаргульи; ${stack}`, `Desecrate (2 AP, 3 B IM, 2 HP or Blood): hex in R1 → black, the last unit in the discard rises, except the Gargoyle; ${stack}`), way !== undefined, () => raise(way)]);
@@ -1114,6 +1125,7 @@ function renderVictory() {
 document.addEventListener('pointerdown', e => {
   for (const el of document.querySelectorAll('.panel.open')) if (!el.contains(e.target)) el.classList.remove('open');
 }, true);
+const duals = () => S.duals.map((n, m) => n ? `${duoName(m)}${n > 1 ? ` ×${n}` : ''}` : '').filter(Boolean).join(', ') + '.';   // shared supply
 function renderPanel(p) {
   const pl = S.players[p], el = $('panel' + p), act = p === S.active && S.phase !== PH.GameOver;
   el.classList.toggle('active', act);
@@ -1123,7 +1135,7 @@ function renderPanel(p) {
     <div class="stat"><span>${tr('Лидер', 'Leader')}</span><b>${pl.leader_alive ? `❤ ${pl.leader_hp}/15` : tr(`мёртв (осталось ходов: ${pl.backup_turns_left})`, `dead (turns left: ${pl.backup_turns_left})`)}</b></div>
     <div class="stat"><span>${tr('Столица', 'Capital')} · ${FACT[pl.faction].capital}</span><b>${pl.city_hp}/30</b></div>
     <div class="stat"><span>AP</span><b>${act ? pl.ap : '–'}</b></div>
-    <div class="stat" title="${tr('Перекрасить чужой гекс можно, пока в стопке есть тайлы. Тайл вашего цвета, снятый врагом, возвращается к вам.', 'Foreign land can be repainted while the stack has tiles. A tile of your colour the enemy takes off the board comes back to you.')}"><span>${tr('Тайлы в стопке', 'Tiles in the stack')}</span><b>${pl.faction === F.Nature ? `🌲 ${pl.tiles[0]} · 🌊 ${pl.tiles[1]}` : pl.tiles[0]}</b></div>
+    <div class="stat" title="${tr('Перекрасить чужой гекс можно, пока в стопке есть тайлы. Тайл вашего цвета, снятый врагом, возвращается к вам. Дуальные гексы перекрашиваются из общего запаса, сейчас в нём: ', 'Foreign land can be repainted while the stack has tiles. A tile of your colour the enemy takes off the board comes back to you. Dual hexes are repainted from the shared supply, now in it: ')}${duals()}"><span>${tr('Тайлы в стопке', 'Tiles in the stack')}</span><b>${pl.faction === F.Nature ? `🌲 ${pl.tiles[0]} · 🌊 ${pl.tiles[1]}` : pl.tiles[0]}</b></div>
     ${pl.faction === F.Death ? `<div class="stat"><span>${tr('Кровь (всего)', 'Blood (total)')}</span><b>${pl.blood_pool} (${tr('на Личе', 'on the Lich')} ${pl.lich_blood})</b></div>` : ''}
     ${pl.shroud ? `<div>🛡 ${spellName('death.crimson_shroud')}</div>` : ''}${pl.arcane_focus ? tr('<div>✦ Фокус: −1 IM на след. заклинание</div>', '<div>✦ Focus: −1 IM on the next spell</div>') : ''}${pl.flame_barrier ? `<div>🔥 ${spellName('fire.flame_barrier')}</div>` : ''}${pl.charnel ? `<div>⚰ ${spellName('death.charnel_ground')} (${tr('Кровь', 'Blood')} ≥ 3)</div>` : ''}${pl.eclipse ? `<div>🌑 ${spellName('death.eclipse')} (${tr('Кровь', 'Blood')} ≥ 4)</div>` : ''}${pl.cheap_raise ? tr('<div>⚰ Осквернение: только AP</div>', '<div>⚰ Desecrate: AP only</div>') : ''}${pl.cinder_trap ? `<div>🔥 ${spellName('fire.cinder_trap')}: ${tr('враг на источнике маны', 'an enemy on a mana source')}</div>` : ''}${pl.ember_field ? `<div>🔥 ${spellName('fire.searing_ash')}: ${tr('враг на Выжженной земле', 'an enemy on Scorched Earth')}</div>` : ''}${pl.sanctuary_cell !== NONE ? `<div>⛨ ${spellName('light.sanctuary')}: ${tr('до конца хода +2 DEF союзникам в зоне, столица в зоне неуязвима', 'this turn +2 DEF to allies in the area, the capital in the area is invulnerable')}</div>` : ''}
     <div class="section mana-sec"><h4>${tr('Мана', 'Mana')}</h4>
@@ -1446,7 +1458,7 @@ function logEvents(evs, before) {
     case 14: line = tr(`${PNAME[p]}: заклинание ${nameOf(spellCard(v))}`, `${PNAME[p]}: spell ${nameOf(spellCard(v))}`); break;
     case 16: line = tr(`${who(p, a, S)} лечится на ${v}`, `${who(p, a, S)} heals ${v}`); break;
     case 17: line = v > 0 ? tr(`${PNAME[p]}: +${v} Крови`, `${PNAME[p]}: +${v} Blood`) : tr(`${PNAME[p]}: потрачено ${-v} Крови`, `${PNAME[p]}: ${-v} Blood spent`); break;
-    case 19: line = tr(`Гекс перекрашен: ${COLOR_NAME[b]}`, `Hex recoloured: ${COLOR_NAME[b]}`); break;
+    case 19: line = tr(`Гекс перекрашен: ${v ? duoName(v) : COLOR_NAME[b]}`, `Hex recoloured: ${v ? duoName(v) : COLOR_NAME[b]}`); break;
     case 18: line = b === 5 ? tr(`${unitN(S, a)}: дебафф снят`, `${unitN(S, a)}: debuff removed`) : b === 11 ? `${unitN(S, a)}: ${spellName('light.miracle_of_faith')}`
       : b === 12 ? tr(`${unitN(S, a)}: очарование (3 хода)`, `${unitN(S, a)} is charmed (3 turns)`) : b === 13 ? tr(`${unitN(S, a)}: чары спали`, `${unitN(S, a)}: the charm is gone`)
       : b === 14 ? tr(`${unitN(S, a)} восстаёт из пепла`, `${unitN(S, a)} rises from the ashes`) : b === 15 ? `${LEADER[p]}: ${spellName('fire.flame_barrier')}`
@@ -1729,6 +1741,7 @@ const HELP = tr(`Хотсит: оба игрока за одним экрано�
 
 Фаза Лидера: кликните карту в руке, чтобы призвать юнита или сыграть заклинание; подсвеченные гексы и фишки — допустимые цели. Кнопки слева/справа: добыча, ритуал, алхимия, «Открыть PM», способности Лидера. Клик по своему Лидеру — перемещение.
 Покорение земли (2 AP и цена вашего Лидера): гекс в радиусе становится вашего цвета и срабатывает эффект Лидера. На чужой гекс уходит тайл из стопки (в начале их 5); если враг перекрасит вашу землю, снятый тайл вернётся в вашу стопку. На своей земле тайл не тратится, но нужен повод для эффекта.
+Дуальный гекс с вашим цветом — ваша земля. Чужой дуальный остаётся дуальным: один из двух цветов, на ваш выбор, меняется на ваш, тайл берётся из общего запаса (по одному на каждую пару цветов). Зелёный дуальный гекс считается Лесом, в родной цепи Древичей он всегда край: дальше через него цепь не идёт.
 Фаза движения: кликните своего юнита, затем подсвеченный гекс. Способности юнитов — кнопка в полосе подсказки после клика по юниту.
 Фаза боя: кликните своего юнита, затем подсвеченную цель (юнит, Лидер или столица).
 Кнопка со стрелкой ▶ переключает фазы; после боя ход переходит сопернику.
@@ -1745,6 +1758,7 @@ Before the first turn each side looks at its hand of 4 and may redraw the whole 
 
 Leader phase: click a card in hand to summon a unit or cast a spell; highlighted hexes and tokens are valid targets. Buttons at the sides: mining, ritual, alchemy, Unlock PM, the Leader's abilities. Click your Leader to move.
 Conquest of land (2 AP and your Leader's price): a hex in range takes your colour and the Leader's effect happens there. Foreign land uses a tile from your stack (5 at the start); when the enemy repaints your land, the removed tile returns to your stack. Your own land costs no tile, but the effect needs something to act on.
+A dual hex with your colour is your land. A foreign dual hex stays dual: one of its two colours, your choice, turns into yours, and the tile comes from the shared supply (one for each pair of colours). A dual hex with Green counts as Forest but is always an end of the native chain of the Wildgrown: the chain goes no further through it.
 Movement phase: click your unit, then a highlighted hex. Unit abilities are a button in the hint bar after you click the unit.
 Combat phase: click your unit, then a highlighted target (a unit, a Leader or the capital).
 The button with the arrow ▶ moves to the next phase; after combat the turn passes to the opponent.
