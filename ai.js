@@ -230,6 +230,8 @@ export function makeAI({ M, cmdArgs, state, cards, T, TG, NONE, dist }) {
     const S = state();
     if (S.chain?.length) return respond(S);
     if (S.pushes?.length) return retreat(S);
+    if (S.phase === 4)                               // opening hand: no T1 unit to summon early means a new one
+      return { type: T.Mulligan, a: S.players[S.active].hand.some(r => r.kind === 1 && /1$/.test(cards.units[r.index].slot)) ? 0 : 1 };
     const key = `${S.turn}/${S.phase}`;
     if (key !== phaseKey) { phaseKey = key; st = 0; steps = 0; done = new Set(); }
     const states = MACHINE[S.phase] ?? [];
